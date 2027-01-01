@@ -2,7 +2,6 @@ import api from "./axios";
 import { Transaction } from "../types";
 
 export const getTransactions = async (params?: {
-  type?: string;
   categoryId?: string;
   startDate?: string;
   endDate?: string;
@@ -33,7 +32,6 @@ export const getMonthToDate = async (): Promise<{
 export const createTransaction = async (data: {
   categoryId: string;
   amount: number;
-  type: "Expense" | "Income";
   note?: string;
   date?: string;
 }): Promise<Transaction> => {
@@ -50,5 +48,5 @@ export const updateTransaction = async (
 };
 
 export const deleteTransaction = async (id: string): Promise<void> => {
-  await api.delete(`/transactions/${id}`);
+  await api.delete(`/transaction/${id}`);
 };

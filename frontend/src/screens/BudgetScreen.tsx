@@ -56,7 +56,7 @@ export default function BudgetScreen() {
   };
 
   const handleSave = async () => {
-    if (!newLimit || isNaN(Number(newLimit))) {
+    if (!(Number(newLimit) > 0)) {
       Alert.alert("Error", "Please enter a valid amount");
       return;
     }

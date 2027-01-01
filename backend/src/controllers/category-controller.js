@@ -1,140 +1,117 @@
-const Category = require("../models/category-model");
+const { prisma } = require("../config/db");
 const asyncHandler = require("../utils/asyncHandler");
-const AppError = require("../utils/AppError");
+const AppError = require("../utils/appError");
+const { toCategory } = require("../utils/serialize");
+const { requireText } = require("../utils/validate");
+const DEFAULT_CATEGORIES = require("../config/default-categories");
 
-// default categories seeded for every new user
-const DEFAULT_CATEGORIES = [
-  { name: "Food", icon: "restaurant-outline", group: "Food" },
-  { name: "Groceries", icon: "cart-outline", group: "Groceries" },
-  { name: "Tea/Coffee", icon: "cafe-outline", group: "Food" },
-  { name: "Travel", icon: "bus-outline", group: "Travel" },
-  { name: "Petrol", icon: "car-outline", group: "Travel" },
-  { name: "Recharges", icon: "phone-portrait-outline", group: "Recharges" },
-  { name: "Wifi", icon: "wifi-outline", group: "Recharges" },
-  { name: "Electricity", icon: "flash-outline", group: "Bills" },
-  { name: "Water Bill", icon: "water-outline", group: "Bills" },
-  { name: "EMI", icon: "card-outline", group: "EMI" },
-  { name: "Home", icon: "home-outline", group: "Home" },
-  { name: "Others", icon: "ellipsis-horizontal-outline", group: "Others" },
-];
-
-// ─────────────────────────────────────────
-// Seed default categories for new user
-// called internally after register
-// ─────────────────────────────────────────
-const seedDefaultCategories = async (userId) => {
-  const categories = DEFAULT_CATEGORIES.map((cat) => ({
-    ...cat,
-    userId,
-    type: "Expense",
-    isDefault: true,
-  }));
-  await Category.insertMany(categories);
+const findEditableCategory = async (id, userId, action) => {
+  const category = await prisma.category.findFirst({ where: { id, userId } });
+  if (!category) throw new AppError("Category not found", 404);
+  if (category.isDefault) {
+    throw new AppError(`Default categories cannot be ${action}`, 400);
+  }
+  return category;
 };
 
+const assertNameAvailable = async (userId, name, ignoreId) => {
+  const existing = await prisma.category.findFirst({ where: { userId, name } });
+  if (existing && existing.id !== ignoreId) {
+    throw new AppError("Category with this name already exists", 400);
+  }
+};
+
+// only these fields can be set by the client
+const pickFields = ({ icon, group }) => ({
+  ...(icon && { icon: String(icon) }),
+  ...(group && { group: String(group) }),
+});
+
 // ─────────────────────────────────────────
-// @route   GET /api/v1/categories
+// @route   GET /api/v1/category
 // @access  Private
 // ─────────────────────────────────────────
 const getCategories = asyncHandler(async (req, res) => {
-  const categories = await Category.find({ userId: req.user.id }).sort({
-    isDefault: -1,
-    name: 1,
+  const categories = await prisma.category.findMany({
+    where: { userId: req.user.id },
+    orderBy: [{ isDefault: "desc" }, { name: "asc" }],
   });
 
   res.status(200).json({
     success: true,
     count: categories.length,
-    data: categories,
+    data: categories.map(toCategory),
   });
 });
 
 // ─────────────────────────────────────────
-// @route   POST /api/v1/categories
+// @route   POST /api/v1/category
 // @access  Private
 // ─────────────────────────────────────────
 const createCategory = asyncHandler(async (req, res) => {
-  const { name, icon, type, group } = req.body;
+  const name = requireText(req.body.name, "Name");
+  await assertNameAvailable(req.user.id, name);
 
-  if (!name || !type) {
-    throw new AppError("Name and type are required", 400);
-  }
-
-  // check duplicate name for this user
-  const existing = await Category.findOne({ userId: req.user.id, name });
-  if (existing) {
-    throw new AppError("Category with this name already exists", 400);
-  }
-
-  const category = await Category.create({
-    userId: req.user.id,
-    name,
-    icon: icon || "ellipsis-horizontal-outline",
-    type,
-    group: group || "Others",
-    isDefault: false,
+  const category = await prisma.category.create({
+    data: { userId: req.user.id, name, ...pickFields(req.body) },
   });
 
   res.status(201).json({
     success: true,
     message: "Category created successfully",
-    data: category,
+    data: toCategory(category),
   });
 });
 
 // ─────────────────────────────────────────
-// @route   PUT /api/v1/categories/:id
+// @route   PUT /api/v1/category/:id
 // @access  Private
 // ─────────────────────────────────────────
 const updateCategory = asyncHandler(async (req, res) => {
-  const category = await Category.findById(req.params.id);
+  const category = await findEditableCategory(
+    req.params.id,
+    req.user.id,
+    "edited",
+  );
 
-  if (!category) {
-    throw new AppError("Category not found", 404);
+  const data = pickFields(req.body);
+  if (req.body.name !== undefined) {
+    data.name = requireText(req.body.name, "Name");
+    await assertNameAvailable(req.user.id, data.name, category.id);
   }
 
-  // only owner can update
-  if (category.userId.toString() !== req.user.id) {
-    throw new AppError("Not authorized", 403);
-  }
-
-  // prevent editing default categories
-  if (category.isDefault) {
-    throw new AppError("Default categories cannot be edited", 400);
-  }
-
-  const updated = await Category.findByIdAndUpdate(req.params.id, req.body, {
-    new: true,
-    runValidators: true,
+  const updated = await prisma.category.update({
+    where: { id: category.id },
+    data,
   });
 
   res.status(200).json({
     success: true,
     message: "Category updated successfully",
-    data: updated,
+    data: toCategory(updated),
   });
 });
 
 // ─────────────────────────────────────────
-// @route   DELETE /api/v1/categories/:id
+// @route   DELETE /api/v1/category/:id
 // @access  Private
 // ─────────────────────────────────────────
 const deleteCategory = asyncHandler(async (req, res) => {
-  const category = await Category.findById(req.params.id);
+  const category = await findEditableCategory(
+    req.params.id,
+    req.user.id,
+    "deleted",
+  );
 
-  if (!category) {
-    throw new AppError("Category not found", 404);
+  const used = await prisma.transaction.count({
+    where: { categoryId: category.id },
+  });
+  if (used > 0) {
+    throw new AppError("Category has expenses and cannot be deleted", 400);
   }
 
-  if (category.userId.toString() !== req.user.id) {
-    throw new AppError("Not authorized", 403);
-  }
-
-  if (category.isDefault) {
-    throw new AppError("Default categories cannot be deleted", 400);
-  }
-
-  await category.deleteOne();
+  // its budgets are removed with it
+  await prisma.category.delete({ where: { id: category.id } });
 
   res.status(200).json({
     success: true,
@@ -143,7 +120,6 @@ const deleteCategory = asyncHandler(async (req, res) => {
 });
 
 module.exports = {
-  seedDefaultCategories,
   getCategories,
   createCategory,
   updateCategory,

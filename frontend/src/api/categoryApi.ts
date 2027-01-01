@@ -9,7 +9,6 @@ export const getCategories = async (): Promise<Category[]> => {
 export const createCategory = async (data: {
   name: string;
   icon: string;
-  type: "Expense" | "Income";
   group: string;
 }): Promise<Category> => {
   const res = await api.post("/category", data);

@@ -1,6 +1,6 @@
 const jwt = require("jsonwebtoken");
 const asyncHandler = require("express-async-handler");
-const User = require("../models/user-model");
+const { prisma } = require("../config/db");
 const AppError = require("../utils/appError");
 
 const protect = asyncHandler(async (req, res, next) => {
@@ -20,7 +20,10 @@ const protect = asyncHandler(async (req, res, next) => {
   const decoded = jwt.verify(token, process.env.JWT_SECRET);
 
   //attach user to request
-  req.user = await User.findById(decoded.id);
+  req.user = await prisma.user.findUnique({
+    where: { id: String(decoded.id) },
+    omit: { password: true },
+  });
 
   if (!req.user) {
     throw new AppError("User no longer exists", 401);

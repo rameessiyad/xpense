@@ -26,9 +26,9 @@ export const getStats = async (): Promise<{
   totalCategories: number;
 }> => {
   const [transRes, monthRes, catRes] = await Promise.all([
-    api.get('/transactions', { params: { limit: 1 } }),
-    api.get('/transactions/month-to-date'),
-    api.get('/categories'),
+    api.get('/transaction', { params: { limit: 1 } }),
+    api.get('/transaction/month-to-date'),
+    api.get('/category'),
   ]);
 
   return {

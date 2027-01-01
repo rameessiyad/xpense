@@ -11,9 +11,12 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
-import { useFocusEffect } from "@react-navigation/native";
+import { useFocusEffect, useNavigation } from "@react-navigation/native";
+import { BottomTabNavigationProp } from "@react-navigation/bottom-tabs";
 import { useAuth } from "../context/AuthContext";
 import { getTodayTransactions, getMonthToDate } from "../api/transactionApi";
+import { getBudgets, BudgetData } from "../api/budgetApi";
+import { MainTabParamList } from "../navigation/MainNavigator";
 import { Transaction } from "../types";
 
 const categoryColors: Record<string, string> = {
@@ -33,20 +36,23 @@ const categoryColors: Record<string, string> = {
 
 export default function HomeScreen() {
   const { user } = useAuth();
+  const navigation = useNavigation<BottomTabNavigationProp<MainTabParamList>>();
 
   const [todayTotal, setTodayTotal] = useState(0);
   const [monthTotal, setMonthTotal] = useState(0);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const monthLimit = 10000; // will come from budget API later
+  const [budget, setBudget] = useState<BudgetData | null>(null);
 
   const fetchData = async () => {
     try {
-      const [todayRes, monthRes] = await Promise.all([
+      const [todayRes, monthRes, budgets] = await Promise.all([
         getTodayTransactions(),
         getMonthToDate(),
+        getBudgets(),
       ]);
+      setBudget(budgets.find((b) => !b.categoryId) ?? null);
       setTodayTotal(todayRes.todayTotal);
       setTransactions(todayRes.data);
       setMonthTotal(monthRes.monthTotal);
@@ -70,8 +76,8 @@ export default function HomeScreen() {
     fetchData();
   };
 
-  const remaining = monthLimit - monthTotal;
-  const progressPercent = Math.min((monthTotal / monthLimit) * 100, 100);
+  const remaining = budget?.remaining ?? 0;
+  const progressPercent = Math.min(budget?.percentage ?? 0, 100);
 
   const getGreeting = () => {
     const hour = new Date().getHours();
@@ -135,35 +141,52 @@ export default function HomeScreen() {
         </View>
 
         {/* Budget progress */}
-        <View style={styles.budgetBox}>
-          <View style={styles.budgetHeader}>
-            <Text style={styles.budgetTitle}>Monthly budget</Text>
-            <Text style={styles.budgetAmount}>
-              ₹{monthTotal.toLocaleString()} / ₹{monthLimit.toLocaleString()}
-            </Text>
-          </View>
-          <View style={styles.progressBar}>
-            <View
-              style={[
-                styles.progressFill,
-                { width: `${progressPercent}%` as any },
-                progressPercent >= 90 && styles.progressDanger,
-              ]}
-            />
-          </View>
-          {remaining <= 2000 && (
-            <View style={styles.warningRow}>
-              <Ionicons
-                name={"warning-outline" as any}
-                size={14}
-                color="#FAC775"
-              />
-              <Text style={styles.warningText}>
-                Only ₹{remaining.toLocaleString()} left to reach your limit
+        {budget ? (
+          <View style={styles.budgetBox}>
+            <View style={styles.budgetHeader}>
+              <Text style={styles.budgetTitle}>Monthly budget</Text>
+              <Text style={styles.budgetAmount}>
+                ₹{budget.spent.toLocaleString()} / ₹
+                {budget.monthlyLimit.toLocaleString()}
               </Text>
             </View>
-          )}
-        </View>
+            <View style={styles.progressBar}>
+              <View
+                style={[
+                  styles.progressFill,
+                  { width: `${progressPercent}%` as any },
+                  progressPercent >= 90 && styles.progressDanger,
+                ]}
+              />
+            </View>
+            {remaining <= 2000 && (
+              <View style={styles.warningRow}>
+                <Ionicons
+                  name={"warning-outline" as any}
+                  size={14}
+                  color="#FAC775"
+                />
+                <Text style={styles.warningText}>
+                  {remaining > 0
+                    ? `Only ₹${remaining.toLocaleString()} left to reach your limit`
+                    : remaining === 0
+                      ? "You have reached your limit"
+                      : `Over your limit by ₹${(-remaining).toLocaleString()}`}
+                </Text>
+              </View>
+            )}
+          </View>
+        ) : (
+          <TouchableOpacity
+            style={styles.budgetBox}
+            onPress={() => navigation.navigate("Budget")}
+          >
+            <Text style={styles.budgetTitle}>Monthly budget</Text>
+            <Text style={styles.budgetAmount}>
+              Not set for this month. Tap to set a limit.
+            </Text>
+          </TouchableOpacity>
+        )}
 
         {/* Today's transactions */}
         <View style={styles.section}>
@@ -209,14 +232,8 @@ export default function HomeScreen() {
                       })}
                     </Text>
                   </View>
-                  <Text
-                    style={[
-                      styles.txAmount,
-                      { color: t.type === "Income" ? "#39FF14" : "#FFFFFF" },
-                    ]}
-                  >
-                    {t.type === "Income" ? "+" : "-"}₹
-                    {t.amount.toLocaleString()}
+                  <Text style={styles.txAmount}>
+                    -₹{t.amount.toLocaleString()}
                   </Text>
                 </View>
               );
@@ -327,5 +344,5 @@ const styles = StyleSheet.create({
   txInfo: { flex: 1 },
   txTitle: { fontSize: 14, fontWeight: "500", color: "#FFFFFF" },
   txMeta: { fontSize: 12, color: "#8A8A8A", marginTop: 2 },
-  txAmount: { fontSize: 15, fontWeight: "600" },
+  txAmount: { fontSize: 15, fontWeight: "600", color: "#FFFFFF" },
 });

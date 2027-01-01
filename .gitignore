@@ -40,3 +40,6 @@ frontend/.expo/
 frontend/dist/
 frontend/build/
 backend/dist/
+
+# MongoDB backup exports (contain personal data and password hashes)
+backend/backups/

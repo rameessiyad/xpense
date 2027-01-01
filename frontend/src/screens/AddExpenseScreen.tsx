@@ -38,7 +38,6 @@ export default function AddExpenseScreen() {
   const [selectedCategory, setSelectedCategory] = useState<Category | null>(
     null,
   );
-  const [type, setType] = useState<"Expense" | "Income">("Expense");
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(false);
   const [categoriesLoading, setCategoriesLoading] = useState(true);
@@ -60,8 +59,8 @@ export default function AddExpenseScreen() {
   };
 
   const handleSave = async () => {
-    if (!amount) {
-      Alert.alert("Error", "Please enter an amount");
+    if (!(Number(amount) > 0)) {
+      Alert.alert("Error", "Please enter a valid amount");
       return;
     }
     if (!selectedCategory) {
@@ -74,11 +73,10 @@ export default function AddExpenseScreen() {
       await createTransaction({
         categoryId: selectedCategory._id,
         amount: Number(amount),
-        type,
         note,
         date: new Date().toISOString(),
       });
-      Alert.alert("Success", `${type} saved!`);
+      Alert.alert("Success", "Expense saved!");
       setAmount("");
       setNote("");
       setSelectedCategory(null);
@@ -101,53 +99,7 @@ export default function AddExpenseScreen() {
         >
           {/* Header */}
           <View style={styles.header}>
-            <Text style={styles.headerTitle}>Add Entry</Text>
-          </View>
-
-          {/* Type toggle */}
-          <View style={styles.typeRow}>
-            <TouchableOpacity
-              style={[
-                styles.typeBtn,
-                type === "Expense" && styles.typeBtnActiveExpense,
-              ]}
-              onPress={() => setType("Expense")}
-            >
-              <Ionicons
-                name={"arrow-up-outline" as any}
-                size={16}
-                color={type === "Expense" ? "#FFFFFF" : "#8A8A8A"}
-              />
-              <Text
-                style={[
-                  styles.typeText,
-                  type === "Expense" && styles.typeTextActiveExpense,
-                ]}
-              >
-                Expense
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[
-                styles.typeBtn,
-                type === "Income" && styles.typeBtnActiveIncome,
-              ]}
-              onPress={() => setType("Income")}
-            >
-              <Ionicons
-                name={"arrow-down-outline" as any}
-                size={16}
-                color={type === "Income" ? "#0D0D0D" : "#8A8A8A"}
-              />
-              <Text
-                style={[
-                  styles.typeText,
-                  type === "Income" && styles.typeTextActiveIncome,
-                ]}
-              >
-                Income
-              </Text>
-            </TouchableOpacity>
+            <Text style={styles.headerTitle}>Add Expense</Text>
           </View>
 
           {/* Amount */}
@@ -169,9 +121,7 @@ export default function AddExpenseScreen() {
             <ActivityIndicator color="#39FF14" style={{ marginBottom: 24 }} />
           ) : (
             <View style={styles.categoryGrid}>
-              {categories
-                .filter((c) => c.type === type)
-                .map((cat) => {
+              {categories.map((cat) => {
                   const isSelected = selectedCategory?._id === cat._id;
                   const color = categoryColors[cat.name] ?? "#8A8A8A";
                   return (
@@ -242,7 +192,7 @@ export default function AddExpenseScreen() {
             {loading ? (
               <ActivityIndicator color="#0D0D0D" />
             ) : (
-              <Text style={styles.saveBtnText}>Save {type}</Text>
+              <Text style={styles.saveBtnText}>Save Expense</Text>
             )}
           </TouchableOpacity>
 
@@ -270,41 +220,6 @@ const styles = StyleSheet.create({
     fontSize: 22,
     fontWeight: "700",
     color: "#FFFFFF",
-  },
-  typeRow: {
-    flexDirection: "row",
-    backgroundColor: "#1A1A1A",
-    borderRadius: 12,
-    padding: 4,
-    marginBottom: 24,
-  },
-  typeBtn: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
-    paddingVertical: 10,
-    borderRadius: 10,
-  },
-  typeBtnActiveExpense: {
-    backgroundColor: "#FF4C4C",
-  },
-  typeBtnActiveIncome: {
-    backgroundColor: "#39FF14",
-  },
-  typeText: {
-    fontSize: 14,
-    color: "#8A8A8A",
-    fontWeight: "500",
-  },
-  typeTextActiveExpense: {
-    color: "#FFFFFF",
-    fontWeight: "700",
-  },
-  typeTextActiveIncome: {
-    color: "#0D0D0D",
-    fontWeight: "700",
   },
   amountBox: {
     flexDirection: "row",

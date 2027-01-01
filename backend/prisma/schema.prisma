@@ -1,0 +1,88 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// IDs are strings so that ObjectIds imported from MongoDB are kept as they are.
+// CHECK constraints and the partial unique index on budgets are defined in the
+// migration SQL, because the Prisma schema language cannot express them.
+
+model User {
+  id        String   @id @default(uuid())
+  name      String
+  email     String   @unique
+  password  String
+  currency  String   @default("INR")
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  categories   Category[]
+  transactions Transaction[]
+  budgets      Budget[]
+
+  @@map("users")
+}
+
+model Category {
+  id        String   @id @default(uuid())
+  userId    String
+  name      String
+  icon      String   @default("ellipsis-horizontal-outline")
+  group     String   @default("Others")
+  isDefault Boolean  @default(false)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transactions Transaction[]
+  budgets      Budget[]
+
+  @@unique([userId, name])
+  @@unique([id, userId])
+  @@map("categories")
+}
+
+// every transaction is an expense
+model Transaction {
+  id         String   @id @default(uuid())
+  userId     String
+  categoryId String
+  amount     Decimal  @db.Decimal(12, 2)
+  note       String?
+  date       DateTime @default(now()) @db.Timestamptz(3)
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @db.Timestamptz(3)
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // composite key: the category must belong to the same user
+  category Category @relation(fields: [categoryId, userId], references: [id, userId], onDelete: NoAction)
+
+  @@index([userId, date])
+  @@index([categoryId, userId])
+  @@map("transactions")
+}
+
+// categoryId = null means the overall monthly budget
+model Budget {
+  id                 String   @id @default(uuid())
+  userId             String
+  categoryId         String?
+  monthlyLimit       Decimal  @db.Decimal(12, 2)
+  month              Int
+  year               Int
+  thresholds         Int[]    @default([75, 90, 100])
+  notifiedThresholds Int[]    @default([])
+  createdAt          DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime @updatedAt @db.Timestamptz(3)
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category Category? @relation(fields: [categoryId, userId], references: [id, userId], onDelete: Cascade)
+
+  @@unique([userId, categoryId, year, month])
+  @@index([userId, year, month])
+  @@index([categoryId, userId])
+  @@map("budgets")
+}

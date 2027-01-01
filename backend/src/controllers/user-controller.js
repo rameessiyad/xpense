@@ -1,9 +1,10 @@
 const jwt = require("jsonwebtoken");
-const User = require("../models/user-model");
-const asyncHandler = require("../utils/asynchandler");
-const AppError = require("../utils/appError");
 const bcrypt = require("bcrypt");
-const { seedDefaultCategories } = require("./category-controller");
+const { prisma } = require("../config/db");
+const asyncHandler = require("../utils/asyncHandler");
+const AppError = require("../utils/appError");
+const { requireText } = require("../utils/validate");
+const DEFAULT_CATEGORIES = require("../config/default-categories");
 
 const generateToken = (userId) => {
   return jwt.sign(
@@ -13,6 +14,20 @@ const generateToken = (userId) => {
     process.env.JWT_SECRET,
     { expiresIn: "5d" },
   );
+};
+
+const toUser = (user) => ({
+  id: user.id,
+  name: user.name,
+  email: user.email,
+  currency: user.currency,
+});
+
+const hashPassword = async (password) => {
+  if (typeof password !== "string" || password.length < 6) {
+    throw new AppError("Password must be at least 6 characters", 400);
+  }
+  return bcrypt.hash(password, await bcrypt.genSalt(10));
 };
 
 // ─────────────────────────────────────────
@@ -26,36 +41,29 @@ const registerUser = asyncHandler(async (req, res) => {
     throw new AppError("Name, Email and Password are required", 400);
   }
 
+  const data = {
+    name: requireText(name, "Name"),
+    email: requireText(email, "Email"),
+    password: await hashPassword(password),
+    ...(currency && { currency: String(currency) }),
+  };
+
   //check if email already exists
-  const existingUser = await User.findOne({ email });
+  const existingUser = await prisma.user.findUnique({
+    where: { email: data.email },
+  });
   if (existingUser) throw new AppError("Email already registered", 400);
 
-  //hash password
-  const salt = await bcrypt.genSalt(10);
-  const hashedPassword = await bcrypt.hash(password, salt);
-
-  //create user
-  const user = await User.create({
-    name,
-    email,
-    password: hashedPassword,
-    currency,
+  // nested write: the user and default categories are created atomically
+  const user = await prisma.user.create({
+    data: { ...data, categories: { create: DEFAULT_CATEGORIES } },
   });
-
-  await seedDefaultCategories(user._id);
-
-  const token = generateToken(user._id);
 
   res.status(201).json({
     success: true,
     message: "Account created successfully",
-    token,
-    user: {
-      id: user._id,
-      name: user.name,
-      email: user.email,
-      currency: user.currency,
-    },
+    token: generateToken(user.id),
+    user: toUser(user),
   });
 });
 
@@ -70,25 +78,20 @@ const login = asyncHandler(async (req, res) => {
     throw new AppError("Email and Password are required", 400);
 
   //find user
-  const user = await User.findOne({ email }).select("+password");
+  const user = await prisma.user.findUnique({
+    where: { email: String(email).trim() },
+  });
   if (!user) throw new AppError("Invalid email or password", 401);
 
   //compare password
-  const isMatch = await bcrypt.compare(password, user.password);
+  const isMatch = await bcrypt.compare(String(password), user.password);
   if (!isMatch) throw new AppError("Invalid email or password", 401);
-
-  const token = generateToken(user._id);
 
   res.status(200).json({
     success: true,
     message: "Login successful",
-    token,
-    user: {
-      id: user._id,
-      name: user.name,
-      email: user.email,
-      currency: user.currency,
-    },
+    token: generateToken(user.id),
+    user: toUser(user),
   });
 });
 
@@ -97,19 +100,9 @@ const login = asyncHandler(async (req, res) => {
 // @access  Private (requires token)
 // ─────────────────────────────────────────
 const getMe = asyncHandler(async (req, res) => {
-  const user = await User.findById(req.user.id);
-
-  if (!user) throw new AppError("User not found", 404);
-
   res.status(200).json({
     success: true,
-    user: {
-      id: user._id,
-      name: user.name,
-      email: user.email,
-      currency: user.currency,
-      createdAt: user.createdAt,
-    },
+    user: { ...toUser(req.user), createdAt: req.user.createdAt },
   });
 });
 
@@ -120,25 +113,20 @@ const getMe = asyncHandler(async (req, res) => {
 const updateProfile = asyncHandler(async (req, res) => {
   const { name, currency } = req.body;
 
-  const user = await User.findByIdAndUpdate(
-    req.user.id,
-    { name, currency },
-    { new: true, runValidators: true },
-  );
-
-  if (!user) {
-    throw new AppError("User not found", 404);
-  }
+  const user = await prisma.user.update({
+    where: { id: req.user.id },
+    data: {
+      ...(name !== undefined && { name: requireText(name, "Name") }),
+      ...(currency !== undefined && {
+        currency: requireText(currency, "Currency"),
+      }),
+    },
+  });
 
   res.status(200).json({
     success: true,
     message: "Profile updated successfully",
-    user: {
-      id: user._id,
-      name: user.name,
-      email: user.email,
-      currency: user.currency,
-    },
+    user: toUser(user),
   });
 });
 
@@ -153,17 +141,17 @@ const changePassword = asyncHandler(async (req, res) => {
     throw new AppError("Current Password and New Password are required", 400);
   }
 
-  const user = await User.findById(req.user.id).select("+password");
+  const user = await prisma.user.findUnique({ where: { id: req.user.id } });
 
   //verify password
-  const isMatch = await bcrypt.compare(currentPassword, user.password);
+  const isMatch = await bcrypt.compare(String(currentPassword), user.password);
   if (!isMatch) throw new AppError("Current Password is incorrect", 401);
 
   //hash new password and save
-  const salt = await bcrypt.genSalt(10);
-  const hashedPassword = await bcrypt.hash(newPassword, salt);
-  user.password = hashedPassword;
-  await user.save();
+  await prisma.user.update({
+    where: { id: user.id },
+    data: { password: await hashPassword(newPassword) },
+  });
 
   res.status(200).json({
     success: true,
@@ -176,16 +164,8 @@ const changePassword = asyncHandler(async (req, res) => {
 // @access  Private
 // ─────────────────────────────────────────
 const deleteAccount = asyncHandler(async (req, res) => {
-  const user = await User.findByIdAndDelete(req.user.id);
-
-  if (!user) {
-    throw new AppError("User not found", 404);
-  }
-
-  // optionally: delete all user's transactions, categories, budgets too
-  // await Transaction.deleteMany({ userId: req.user.id });
-  // await Category.deleteMany({ userId: req.user.id });
-  // await Budget.deleteMany({ userId: req.user.id });
+  // categories, transactions and budgets are removed by ON DELETE CASCADE
+  await prisma.user.delete({ where: { id: req.user.id } });
 
   res.status(200).json({
     success: true,

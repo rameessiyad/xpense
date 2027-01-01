@@ -10,7 +10,6 @@ export interface CategoryBreakdown {
 
 export interface MonthlyReport {
   totalExpense: number;
-  totalIncome: number;
   totalCount: number;
   avgPerDay: number;
   categoryBreakdown: CategoryBreakdown[];

@@ -25,7 +25,7 @@ import {
 const currencies = ["INR", "USD", "EUR", "GBP", "AED"];
 
 export default function ProfileScreen() {
-  const { user, logout, login } = useAuth();
+  const { user, logout, updateUser } = useAuth();
 
   const [editModalVisible, setEditModalVisible] = useState(false);
   const [passwordModalVisible, setPasswordModalVisible] = useState(false);
@@ -79,7 +79,7 @@ export default function ProfileScreen() {
         currency: selectedCurrency,
       });
       // update auth context with new user data
-      await login(user?.token ?? "", updatedUser);
+      updateUser(updatedUser);
       Alert.alert("Success", "Profile updated successfully");
       setEditModalVisible(false);
     } catch (error: any) {

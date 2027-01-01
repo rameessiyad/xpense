@@ -1,26 +1,16 @@
+// Prisma error codes that are caused by the request
+const PRISMA_ERRORS = {
+  P2002: [400, "Record already exists"],
+  P2003: [400, "Related record not found"],
+  P2025: [404, "Record not found"],
+};
+
 const errorHandler = (err, req, res, next) => {
   let statusCode = err.statusCode || 500;
   let message = err.message || "Internal Server Error";
 
-  //mongoose bad objectId
-  if (err.name === "castError") {
-    statusCode = 400;
-    message = `Invalid ${err.path} : ${err.value}`;
-  }
-
-  //mongoose duplicate key
-  if (err.code == 11000) {
-    statusCode = 400;
-    const field = Object.keys(err.keyValue)[0];
-    message = `${field} already exists`;
-  }
-
-  //mongoose validation error
-  if (err.name === "ValidationError") {
-    statusCode = 400;
-    message = Object.values(err.errors)
-      .map((e) => e.message)
-      .join(", ");
+  if (PRISMA_ERRORS[err.code]) {
+    [statusCode, message] = PRISMA_ERRORS[err.code];
   }
 
   //jwt errors
@@ -32,6 +22,12 @@ const errorHandler = (err, req, res, next) => {
   if (err.name === "TokenExpiredError") {
     statusCode = 401;
     message = "Token expired, please login again";
+  }
+
+  // don't send database or server internals to the client
+  if (statusCode >= 500) {
+    console.error(err);
+    message = "Internal Server Error";
   }
 
   res.status(statusCode).json({

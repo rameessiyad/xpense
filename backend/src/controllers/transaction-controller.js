@@ -1,7 +1,31 @@
-const Transaction = require("../models/transaction-model");
-const Budget = require("../models/budget-model");
-const asyncHandler = require("../utils/asynchandler");
+const { prisma } = require("../config/db");
+const asyncHandler = require("../utils/asyncHandler");
 const AppError = require("../utils/appError");
+const { toTransaction, sumAmounts } = require("../utils/serialize");
+const { getSpentThisMonth } = require("../utils/spending");
+const {
+  parseAmount,
+  parseDate,
+  parseInteger,
+} = require("../utils/validate");
+
+const withCategory = { category: true };
+
+const assertOwnCategory = async (categoryId, userId) => {
+  const category = await prisma.category.findFirst({
+    where: { id: String(categoryId), userId },
+  });
+  if (!category) throw new AppError("Category not found", 404);
+};
+
+const findOwnTransaction = async (id, userId) => {
+  const transaction = await prisma.transaction.findFirst({
+    where: { id, userId },
+    include: withCategory,
+  });
+  if (!transaction) throw new AppError("Transaction not found", 404);
+  return transaction;
+};
 
 // ─────────────────────────────────────────
 // helper — check budget threshold after
@@ -9,101 +33,83 @@ const AppError = require("../utils/appError");
 // ─────────────────────────────────────────
 const checkBudgetThreshold = async (userId) => {
   const now = new Date();
-  const month = String(now.getMonth() + 1);
-  const year = now.getFullYear();
 
   //get overall monthly budget
-  const budget = await Budget.findOne({
-    userId,
-    categoryId: null,
-    month,
-    year,
+  const budget = await prisma.budget.findFirst({
+    where: {
+      userId,
+      categoryId: null,
+      month: now.getMonth() + 1,
+      year: now.getFullYear(),
+    },
   });
   if (!budget) return;
 
-  //sum all expenses this month
-  const startOfMonth = new Date(year, now.getMonth(), 1);
-  const result = await Transaction.aggregate([
-    {
-      $match: {
-        userId: budget.userId,
-        type: "Expense",
-        date: { $gte: startOfMonth, $lte: now },
-      },
-    },
-    { $group: { _id: null, total: { $sum: "$amount" } } },
-  ]);
-
-  const totalSpent = result[0]?.total || 0;
-  const percentage = (totalSpent / budget.monthlyLimit) * 100;
-  const remaining = budget.monthlyLimit - totalSpent;
+  const totalSpent = await getSpentThisMonth(userId, null, now);
+  const limit = Number(budget.monthlyLimit);
+  const percentage = (totalSpent / limit) * 100;
 
   // check which thresholds are newly crossed
-  for (const threshold of budget.thresholds) {
-    if (
-      percentage >= threshold &&
-      !budget.notifiedThresholds.includes(threshold)
-    ) {
-      // mark threshold as notified
-      budget.notifiedThresholds.push(threshold);
-      await budget.save();
+  const crossed = budget.thresholds.filter(
+    (t) => percentage >= t && !budget.notifiedThresholds.includes(t),
+  );
+  if (crossed.length === 0) return;
 
-      // TODO: send push notification here via Expo Notifications / FCM
-      console.log(
-        `🔔 Notification: Only ₹${remaining.toFixed(0)} left to reach your monthly limit`,
-      );
-    }
-  }
+  // mark thresholds as notified
+  await prisma.budget.update({
+    where: { id: budget.id },
+    data: { notifiedThresholds: { push: crossed } },
+  });
+
+  // TODO: send push notification here via Expo Notifications / FCM
+  console.log(
+    `🔔 Notification: Only ₹${(limit - totalSpent).toFixed(0)} left to reach your monthly limit`,
+  );
 };
 
 // ─────────────────────────────────────────
-// @route   GET /api/v1/transactions
+// @route   GET /api/v1/transaction
 // @access  Private
 // ─────────────────────────────────────────
 const getTransactions = asyncHandler(async (req, res) => {
-  const {
-    type,
-    categoryId,
-    startDate,
-    endDate,
-    limit = 20,
-    page = 1,
-  } = req.query;
+  const { categoryId, startDate, endDate } = req.query;
+  const limit = parseInteger(req.query.limit ?? 20, "limit", 1, 1000);
+  const page = parseInteger(req.query.page ?? 1, "page", 1, 1000000);
 
-  const filter = { userId: req.user.id };
+  const where = {
+    userId: req.user.id,
+    ...(categoryId && { categoryId: String(categoryId) }),
+    ...((startDate || endDate) && {
+      date: {
+        ...(startDate && { gte: parseDate(startDate) }),
+        ...(endDate && { lte: parseDate(endDate) }),
+      },
+    }),
+  };
 
-  if (type) filter.type = type;
-  if (categoryId) filter.categoryId = categoryId;
-
-  if (startDate || endDate) {
-    filter.date = {};
-    if (startDate) filter.date.$gte = new Date(startDate);
-    if (endDate) filter.date.$lte = new Date(endDate);
-  }
-
-  const skip = (Number(page) - 1) * Number(limit);
-
-  const [transactions, total] = await Promise.all([
-    Transaction.find(filter)
-      .populate("categoryId", "name icon group color")
-      .sort({ date: -1 })
-      .skip(skip)
-      .limit(Number(limit)),
-    Transaction.countDocuments(filter),
+  const [transactions, total] = await prisma.$transaction([
+    prisma.transaction.findMany({
+      where,
+      include: withCategory,
+      orderBy: { date: "desc" },
+      skip: (page - 1) * limit,
+      take: limit,
+    }),
+    prisma.transaction.count({ where }),
   ]);
 
   res.status(200).json({
     success: true,
     count: transactions.length,
     total,
-    page: Number(page),
-    totalPages: Math.ceil(total / Number(limit)),
-    data: transactions,
+    page,
+    totalPages: Math.ceil(total / limit),
+    data: transactions.map(toTransaction),
   });
 });
 
 // ─────────────────────────────────────────
-// @route   GET /api/v1/transactions/today
+// @route   GET /api/v1/transaction/today
 // @access  Private
 // ─────────────────────────────────────────
 const getTodayTransactions = asyncHandler(async (req, res) => {
@@ -113,158 +119,133 @@ const getTodayTransactions = asyncHandler(async (req, res) => {
   const end = new Date();
   end.setHours(23, 59, 59, 999);
 
-  const transactions = await Transaction.find({
-    userId: req.user.id,
-    date: { $gte: start, $lte: end },
-  })
-    .populate("categoryId", "name icon group")
-    .sort({ date: -1 });
-
-  const todayTotal = transactions
-    .filter((t) => t.type === "Expense")
-    .reduce((sum, t) => sum + t.amount, 0);
+  const transactions = await prisma.transaction.findMany({
+    where: { userId: req.user.id, date: { gte: start, lte: end } },
+    include: withCategory,
+    orderBy: { date: "desc" },
+  });
 
   res.status(200).json({
     success: true,
-    todayTotal,
+    todayTotal: sumAmounts(transactions),
     count: transactions.length,
-    data: transactions,
+    data: transactions.map(toTransaction),
   });
 });
 
 // ─────────────────────────────────────────
-// @route   GET /api/v1/transactions/month-to-date
+// @route   GET /api/v1/transaction/month-to-date
 // @access  Private
 // ─────────────────────────────────────────
 const getMonthToDate = asyncHandler(async (req, res) => {
   const now = new Date();
   const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
 
-  const transactions = await Transaction.find({
-    userId: req.user.id,
-    type: "Expense",
-    date: { $gte: startOfMonth, $lte: now },
-  })
-    .populate("categoryId", "name icon group")
-    .sort({ date: -1 });
-
-  // group by day
-  const dayMap = {};
-  transactions.forEach((t) => {
-    const day = new Date(t.date).toISOString().split("T")[0];
-    dayMap[day] = (dayMap[day] || 0) + t.amount;
+  const transactions = await prisma.transaction.findMany({
+    where: { userId: req.user.id, date: { gte: startOfMonth, lte: now } },
+    include: withCategory,
+    orderBy: { date: "desc" },
   });
 
-  const dailyBreakdown = Object.entries(dayMap)
-    .map(([date, total]) => ({ date, total }))
-    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-
-  const monthTotal = transactions.reduce((sum, t) => sum + t.amount, 0);
+  // group by day (already sorted newest first)
+  const dayMap = new Map();
+  transactions.forEach((t) => {
+    const day = t.date.toISOString().slice(0, 10);
+    dayMap.set(day, [...(dayMap.get(day) ?? []), t]);
+  });
+  const dailyBreakdown = [...dayMap].map(([date, items]) => ({
+    date,
+    total: sumAmounts(items),
+  }));
 
   res.status(200).json({
     success: true,
-    monthTotal,
+    monthTotal: sumAmounts(transactions),
     dailyBreakdown,
-    data: transactions,
+    data: transactions.map(toTransaction),
   });
 });
 
 // ─────────────────────────────────────────
-// @route   GET /api/v1/transactions/:id
+// @route   GET /api/v1/transaction/:id
 // @access  Private
 // ─────────────────────────────────────────
 const getTransaction = asyncHandler(async (req, res) => {
-  const transaction = await Transaction.findById(req.params.id).populate(
-    "categoryId",
-    "name icon group",
-  );
+  const transaction = await findOwnTransaction(req.params.id, req.user.id);
 
-  if (!transaction) throw new AppError("Transaction not found", 404);
-
-  if (transaction.userId.toString() !== req.user.id) {
-    throw new AppError("Not authorized", 403);
-  }
-
-  res.status(200).json({ success: true, data: transaction });
+  res.status(200).json({ success: true, data: toTransaction(transaction) });
 });
 
 // ─────────────────────────────────────────
-// @route   POST /api/v1/transactions
+// @route   POST /api/v1/transaction
 // @access  Private
 // ─────────────────────────────────────────
 const createTransaction = asyncHandler(async (req, res) => {
-  const { categoryId, amount, type, note, date } = req.body;
+  const { categoryId, amount, note, date } = req.body;
 
-  if (!categoryId || !amount || !type) {
-    throw new AppError("Category, amount and type are required", 400);
+  if (!categoryId || !amount) {
+    throw new AppError("Category and amount are required", 400);
   }
+  await assertOwnCategory(categoryId, req.user.id);
 
-  if (amount <= 0) {
-    throw new AppError("Amount must be greater than 0", 400);
-  }
-
-  const transaction = await Transaction.create({
-    userId: req.user.id,
-    categoryId,
-    amount,
-    type,
-    note,
-    date: date || new Date(),
+  const transaction = await prisma.transaction.create({
+    data: {
+      userId: req.user.id,
+      categoryId: String(categoryId),
+      amount: parseAmount(amount),
+      note: note ? String(note) : null,
+      date: date ? parseDate(date) : new Date(),
+    },
+    include: withCategory,
   });
 
-  await transaction.populate("categoryId", "name icon group");
-
   // check budget threshold after every expense
-  if (type === "Expense") {
-    await checkBudgetThreshold(req.user.id);
-  }
+  await checkBudgetThreshold(req.user.id);
 
   res.status(201).json({
     success: true,
     message: "Transaction added successfully",
-    data: transaction,
+    data: toTransaction(transaction),
   });
 });
 
 // ─────────────────────────────────────────
-// @route   PUT /api/v1/transactions/:id
+// @route   PUT /api/v1/transaction/:id
 // @access  Private
 // ─────────────────────────────────────────
 const updateTransaction = asyncHandler(async (req, res) => {
-  const transaction = await Transaction.findById(req.params.id);
+  const { categoryId, amount, note, date } = req.body;
+  const transaction = await findOwnTransaction(req.params.id, req.user.id);
 
-  if (!transaction) throw new AppError("Transaction not found", 404);
-
-  if (transaction.userId.toString() !== req.user.id) {
-    throw new AppError("Not authorized", 403);
+  if (categoryId !== undefined) {
+    await assertOwnCategory(categoryId, req.user.id);
   }
 
-  const updated = await Transaction.findByIdAndUpdate(req.params.id, req.body, {
-    new: true,
-    runValidators: true,
-  }).populate("categoryId", "name icon group");
+  const updated = await prisma.transaction.update({
+    where: { id: transaction.id },
+    data: {
+      ...(categoryId !== undefined && { categoryId: String(categoryId) }),
+      ...(amount !== undefined && { amount: parseAmount(amount) }),
+      ...(note !== undefined && { note: note ? String(note) : null }),
+      ...(date !== undefined && { date: parseDate(date) }),
+    },
+    include: withCategory,
+  });
 
   res.status(200).json({
     success: true,
     message: "Transaction updated successfully",
-    data: updated,
+    data: toTransaction(updated),
   });
 });
 
 // ─────────────────────────────────────────
-// @route   DELETE /api/v1/transactions/:id
+// @route   DELETE /api/v1/transaction/:id
 // @access  Private
 // ─────────────────────────────────────────
 const deleteTransaction = asyncHandler(async (req, res) => {
-  const transaction = await Transaction.findById(req.params.id);
-
-  if (!transaction) throw new AppError("Transaction not found", 404);
-
-  if (transaction.userId.toString() !== req.user.id) {
-    throw new AppError("Not authorized", 403);
-  }
-
-  await transaction.deleteOne();
+  const transaction = await findOwnTransaction(req.params.id, req.user.id);
+  await prisma.transaction.delete({ where: { id: transaction.id } });
 
   res.status(200).json({
     success: true,

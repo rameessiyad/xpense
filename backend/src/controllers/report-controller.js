@@ -1,114 +1,86 @@
-const Transaction = require("../models/transaction-model");
+const { prisma } = require("../config/db");
 const asyncHandler = require("../utils/asyncHandler");
+const { sumAmounts } = require("../utils/serialize");
+const { parseInteger } = require("../utils/validate");
+
+// week of the year, Sunday based, in UTC (days before the first Sunday are 0)
+const weekOfYear = (date) => {
+  const dayOfYear =
+    Math.floor((date - Date.UTC(date.getUTCFullYear(), 0, 1)) / 86400000) + 1;
+  return Math.floor((dayOfYear + 6 - date.getUTCDay()) / 7);
+};
+
+const groupBy = (items, getKey) => {
+  const groups = new Map();
+  for (const item of items) {
+    const key = getKey(item);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(item);
+  }
+  return [...groups];
+};
 
 // ─────────────────────────────────────────
-// @route   GET /api/v1/reports/monthly
+// @route   GET /api/v1/report/monthly
 // @access  Private
 // ─────────────────────────────────────────
 const getMonthlyReport = asyncHandler(async (req, res) => {
   const now = new Date();
-  const month = Number(req.query.month) || now.getMonth() + 1;
-  const year = Number(req.query.year) || now.getFullYear();
+  const month = req.query.month
+    ? parseInteger(req.query.month, "month", 1, 12)
+    : now.getMonth() + 1;
+  const year = req.query.year
+    ? parseInteger(req.query.year, "year", 2000, 9999)
+    : now.getFullYear();
 
-  const startOfMonth = new Date(year, month - 1, 1);
-  const endOfMonth = new Date(year, month, 0, 23, 59, 59);
-
-  // total expense and income
-  const summary = await Transaction.aggregate([
-    {
-      $match: {
-        userId: req.user._id,
-        date: { $gte: startOfMonth, $lte: endOfMonth },
-      },
+  const expenses = await prisma.transaction.findMany({
+    where: {
+      userId: req.user.id,
+      date: { gte: new Date(year, month - 1, 1), lt: new Date(year, month, 1) },
     },
-    {
-      $group: {
-        _id: "$type",
-        total: { $sum: "$amount" },
-        count: { $sum: 1 },
-      },
-    },
-  ]);
+    include: { category: true },
+    orderBy: { date: "asc" },
+  });
 
-  const totalExpense = summary.find((s) => s._id === "Expense")?.total || 0;
-  const totalIncome = summary.find((s) => s._id === "Income")?.total || 0;
-  const totalCount = summary.reduce((sum, s) => sum + s.count, 0);
+  const totalExpense = sumAmounts(expenses);
   const avgPerDay = Math.round(
     totalExpense / new Date(year, month, 0).getDate(),
   );
 
-  // category wise breakdown
-  const categoryBreakdown = await Transaction.aggregate([
-    {
-      $match: {
-        userId: req.user._id,
-        type: "Expense",
-        date: { $gte: startOfMonth, $lte: endOfMonth },
-      },
-    },
-    {
-      $lookup: {
-        from: "categories",
-        localField: "categoryId",
-        foreignField: "_id",
-        as: "category",
-      },
-    },
-    { $unwind: "$category" },
-    {
-      $group: {
-        _id: "$category.group",
-        amount: { $sum: "$amount" },
-        count: { $sum: 1 },
-        icon: { $first: "$category.icon" },
-      },
-    },
-    { $sort: { amount: -1 } },
-  ]);
-
-  // add percentage to each category
-  const categoryWithPercentage = categoryBreakdown.map((cat) => ({
-    group: cat._id,
-    amount: cat.amount,
-    count: cat.count,
-    icon: cat.icon,
-    percentage:
-      totalExpense > 0 ? Math.round((cat.amount / totalExpense) * 100) : 0,
-  }));
+  // category group wise breakdown
+  const categoryBreakdown = groupBy(expenses, (t) => t.category.group)
+    .map(([group, items]) => {
+      const amount = sumAmounts(items);
+      return {
+        group,
+        amount,
+        count: items.length,
+        icon: items[0].category.icon,
+        percentage:
+          totalExpense > 0 ? Math.round((amount / totalExpense) * 100) : 0,
+      };
+    })
+    .sort((a, b) => b.amount - a.amount);
 
   // weekly breakdown
-  const weeklyBreakdown = await Transaction.aggregate([
-    {
-      $match: {
-        userId: req.user._id,
-        type: "Expense",
-        date: { $gte: startOfMonth, $lte: endOfMonth },
-      },
-    },
-    {
-      $group: {
-        _id: { $week: "$date" },
-        total: { $sum: "$amount" },
-      },
-    },
-    { $sort: { _id: 1 } },
-  ]);
+  const weeklyBreakdown = groupBy(expenses, (t) => weekOfYear(t.date)).map(
+    ([week, items]) => ({ _id: week, total: sumAmounts(items) }),
+  );
 
   res.status(200).json({
     success: true,
     month,
     year,
     totalExpense,
-    totalIncome,
-    totalCount,
+    totalCount: expenses.length,
     avgPerDay,
-    categoryBreakdown: categoryWithPercentage,
+    categoryBreakdown,
     weeklyBreakdown,
   });
 });
 
 // ─────────────────────────────────────────
-// @route   GET /api/v1/reports/weekly
+// @route   GET /api/v1/report/weekly
 // @access  Private
 // ─────────────────────────────────────────
 const getWeeklyReport = asyncHandler(async (req, res) => {
@@ -117,30 +89,20 @@ const getWeeklyReport = asyncHandler(async (req, res) => {
   start.setDate(now.getDate() - 6);
   start.setHours(0, 0, 0, 0);
 
-  const dailyBreakdown = await Transaction.aggregate([
-    {
-      $match: {
-        userId: req.user._id,
-        type: "Expense",
-        date: { $gte: start, $lte: now },
-      },
-    },
-    {
-      $group: {
-        _id: {
-          $dateToString: { format: "%Y-%m-%d", date: "$date" },
-        },
-        total: { $sum: "$amount" },
-        count: { $sum: 1 },
-      },
-    },
-    { $sort: { _id: 1 } },
-  ]);
-
-  res.status(200).json({
-    success: true,
-    dailyBreakdown,
+  const expenses = await prisma.transaction.findMany({
+    where: { userId: req.user.id, date: { gte: start, lte: now } },
+    orderBy: { date: "asc" },
   });
+
+  const dailyBreakdown = groupBy(expenses, (t) =>
+    t.date.toISOString().slice(0, 10),
+  ).map(([day, items]) => ({
+    _id: day,
+    total: sumAmounts(items),
+    count: items.length,
+  }));
+
+  res.status(200).json({ success: true, dailyBreakdown });
 });
 
 module.exports = { getMonthlyReport, getWeeklyReport };

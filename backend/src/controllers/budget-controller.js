@@ -1,151 +1,145 @@
-const Budget = require('../models/budget-model');
-const Transaction = require('../models/transaction-model');
-const asyncHandler = require('../utils/asyncHandler');
-const AppError = require('../utils/AppError');
+const { prisma } = require("../config/db");
+const asyncHandler = require("../utils/asyncHandler");
+const AppError = require("../utils/appError");
+const { toBudget } = require("../utils/serialize");
+const { getSpentThisMonth } = require("../utils/spending");
+const { parseAmount, parseInteger } = require("../utils/validate");
+
+const parseThresholds = (thresholds) => {
+  if (!Array.isArray(thresholds)) {
+    throw new AppError("Thresholds must be a list of percentages", 400);
+  }
+  return thresholds.map((t) => parseInteger(t, "threshold", 1, 1000));
+};
+
+const findOwnBudget = async (id, userId) => {
+  const budget = await prisma.budget.findFirst({ where: { id, userId } });
+  if (!budget) throw new AppError("Budget not found", 404);
+  return budget;
+};
 
 // ─────────────────────────────────────────
-// @route   GET /api/v1/budgets
+// @route   GET /api/v1/budget
 // @access  Private
 // ─────────────────────────────────────────
 const getBudgets = asyncHandler(async (req, res) => {
   const now = new Date();
-  const month = String(now.getMonth() + 1);
-  const year = now.getFullYear();
 
-  const budgets = await Budget.find({
-    userId: req.user.id,
-    month,
-    year,
-  }).populate('categoryId', 'name icon group');
+  const budgets = await prisma.budget.findMany({
+    where: {
+      userId: req.user.id,
+      month: now.getMonth() + 1,
+      year: now.getFullYear(),
+    },
+    include: { category: true },
+  });
 
   // for each budget calculate spent amount
   const budgetsWithSpent = await Promise.all(
     budgets.map(async (budget) => {
-      const startOfMonth = new Date(year, now.getMonth(), 1);
-      const matchFilter = {
-        userId: budget.userId,
-        type: 'Expense',
-        date: { $gte: startOfMonth, $lte: now },
-      };
-      if (budget.categoryId) {
-        matchFilter.categoryId = budget.categoryId;
-      }
-
-      const result = await Transaction.aggregate([
-        { $match: matchFilter },
-        { $group: { _id: null, total: { $sum: '$amount' } } },
-      ]);
-
-      const spent = result[0]?.total || 0;
-      const remaining = budget.monthlyLimit - spent;
-      const percentage = Math.round((spent / budget.monthlyLimit) * 100);
+      const spent = await getSpentThisMonth(req.user.id, budget.categoryId, now);
+      const limit = Number(budget.monthlyLimit);
 
       return {
-        ...budget.toObject(),
+        ...toBudget(budget),
         spent,
-        remaining,
-        percentage,
+        remaining: Math.round((limit - spent) * 100) / 100,
+        percentage: Math.round((spent / limit) * 100),
       };
-    })
+    }),
   );
 
-  res.status(200).json({
-    success: true,
-    data: budgetsWithSpent,
-  });
+  res.status(200).json({ success: true, data: budgetsWithSpent });
 });
 
 // ─────────────────────────────────────────
-// @route   POST /api/v1/budgets
+// @route   POST /api/v1/budget
 // @access  Private
 // ─────────────────────────────────────────
 const createBudget = asyncHandler(async (req, res) => {
   const { categoryId, monthlyLimit, month, year, thresholds } = req.body;
-
-  if (!monthlyLimit) {
-    throw new AppError('Monthly limit is required', 400);
-  }
-
   const now = new Date();
-  const budgetMonth = month || String(now.getMonth() + 1);
-  const budgetYear  = year  || now.getFullYear();
+
+  const data = {
+    userId: req.user.id,
+    categoryId: categoryId ? String(categoryId) : null,
+    monthlyLimit: parseAmount(monthlyLimit, "Monthly limit"),
+    month: month ? parseInteger(month, "month", 1, 12) : now.getMonth() + 1,
+    year: year ? parseInteger(year, "year", 2000, 9999) : now.getFullYear(),
+    ...(thresholds && { thresholds: parseThresholds(thresholds) }),
+  };
+
+  if (data.categoryId) {
+    const category = await prisma.category.findFirst({
+      where: { id: data.categoryId, userId: req.user.id },
+    });
+    if (!category) throw new AppError("Category not found", 404);
+  }
 
   // check if budget already exists for this month
-  const existing = await Budget.findOne({
-    userId: req.user.id,
-    categoryId: categoryId || null,
-    month: budgetMonth,
-    year: budgetYear,
+  const existing = await prisma.budget.findFirst({
+    where: {
+      userId: data.userId,
+      categoryId: data.categoryId,
+      month: data.month,
+      year: data.year,
+    },
   });
-
   if (existing) {
-    throw new AppError('Budget already exists for this month. Use update instead.', 400);
+    throw new AppError(
+      "Budget already exists for this month. Use update instead.",
+      400,
+    );
   }
 
-  const budget = await Budget.create({
-    userId: req.user.id,
-    categoryId: categoryId || null,
-    monthlyLimit,
-    month: budgetMonth,
-    year: budgetYear,
-    thresholds: thresholds || [75, 90, 100],
-    notifiedThresholds: [],
-  });
+  const budget = await prisma.budget.create({ data });
 
   res.status(201).json({
     success: true,
-    message: 'Budget created successfully',
-    data: budget,
+    message: "Budget created successfully",
+    data: toBudget(budget),
   });
 });
 
 // ─────────────────────────────────────────
-// @route   PUT /api/v1/budgets/:id
+// @route   PUT /api/v1/budget/:id
 // @access  Private
 // ─────────────────────────────────────────
 const updateBudget = asyncHandler(async (req, res) => {
-  const budget = await Budget.findById(req.params.id);
+  const { monthlyLimit, thresholds } = req.body;
+  const budget = await findOwnBudget(req.params.id, req.user.id);
 
-  if (!budget) throw new AppError('Budget not found', 404);
-
-  if (budget.userId.toString() !== req.user.id) {
-    throw new AppError('Not authorized', 403);
-  }
-
-  const updated = await Budget.findByIdAndUpdate(
-    req.params.id,
-    {
-      ...req.body,
+  const updated = await prisma.budget.update({
+    where: { id: budget.id },
+    data: {
+      ...(monthlyLimit !== undefined && {
+        monthlyLimit: parseAmount(monthlyLimit, "Monthly limit"),
+      }),
+      ...(thresholds !== undefined && {
+        thresholds: parseThresholds(thresholds),
+      }),
       notifiedThresholds: [], // reset notifications on limit change
     },
-    { new: true, runValidators: true }
-  );
+  });
 
   res.status(200).json({
     success: true,
-    message: 'Budget updated successfully',
-    data: updated,
+    message: "Budget updated successfully",
+    data: toBudget(updated),
   });
 });
 
 // ─────────────────────────────────────────
-// @route   DELETE /api/v1/budgets/:id
+// @route   DELETE /api/v1/budget/:id
 // @access  Private
 // ─────────────────────────────────────────
 const deleteBudget = asyncHandler(async (req, res) => {
-  const budget = await Budget.findById(req.params.id);
-
-  if (!budget) throw new AppError('Budget not found', 404);
-
-  if (budget.userId.toString() !== req.user.id) {
-    throw new AppError('Not authorized', 403);
-  }
-
-  await budget.deleteOne();
+  const budget = await findOwnBudget(req.params.id, req.user.id);
+  await prisma.budget.delete({ where: { id: budget.id } });
 
   res.status(200).json({
     success: true,
-    message: 'Budget deleted successfully',
+    message: "Budget deleted successfully",
   });
 });
 

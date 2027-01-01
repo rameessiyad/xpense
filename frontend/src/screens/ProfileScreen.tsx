@@ -1,17 +1,5 @@
 import React, { useState, useCallback } from "react";
-import {
-  View,
-  Text,
-  StyleSheet,
-  ScrollView,
-  TouchableOpacity,
-  TextInput,
-  Alert,
-  Modal,
-  Switch,
-  ActivityIndicator,
-} from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { View, Text, StyleSheet, TouchableOpacity, Alert } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect } from "@react-navigation/native";
 import { useAuth } from "../context/AuthContext";
@@ -21,6 +9,47 @@ import {
   deleteAccount,
   getStats,
 } from "../api/profileApi";
+import Screen from "../components/Screen";
+import Card from "../components/Card";
+import CategoryIcon, { IconName } from "../components/CategoryIcon";
+import BottomSheet from "../components/BottomSheet";
+import Input from "../components/Input";
+import Button from "../components/Button";
+import { colors, radius } from "../theme";
+import { formatMoney, getInitials } from "../utils/format";
+
+const SettingRow = ({
+  icon,
+  color,
+  label,
+  hint,
+  onPress,
+  divider,
+}: {
+  icon: IconName;
+  color: string;
+  label: string;
+  hint: string;
+  onPress?: () => void;
+  divider?: boolean;
+}) => (
+  <TouchableOpacity
+    style={[styles.settingRow, divider && styles.divider]}
+    onPress={onPress}
+    disabled={!onPress}
+  >
+    <CategoryIcon icon={icon} color={color} size={40} />
+    <View style={styles.flex}>
+      <Text style={styles.settingLabel}>{label}</Text>
+      <Text style={styles.settingHint}>{hint}</Text>
+    </View>
+    {onPress ? (
+      <Ionicons name="chevron-forward" size={16} color={colors.muted} />
+    ) : (
+      <Text style={styles.soon}>Soon</Text>
+    )}
+  </TouchableOpacity>
+);
 
 const currencies = ["INR", "USD", "EUR", "GBP", "AED"];
 
@@ -29,7 +58,6 @@ export default function ProfileScreen() {
 
   const [editModalVisible, setEditModalVisible] = useState(false);
   const [passwordModalVisible, setPasswordModalVisible] = useState(false);
-  const [notificationsEnabled, setNotificationsEnabled] = useState(true);
   const [selectedCurrency, setSelectedCurrency] = useState(
     user?.currency ?? "INR",
   );
@@ -42,15 +70,11 @@ export default function ProfileScreen() {
 
   // Edit profile state
   const [name, setName] = useState(user?.name ?? "");
-  const [email, setEmail] = useState(user?.email ?? "");
 
   // Change password state
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [showCurrent, setShowCurrent] = useState(false);
-  const [showNew, setShowNew] = useState(false);
-  const [showConfirm, setShowConfirm] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
@@ -146,24 +170,10 @@ export default function ProfileScreen() {
     ]);
   };
 
-  const getInitials = (name: string) =>
-    name
-      .split(" ")
-      .map((n) => n[0])
-      .join("")
-      .toUpperCase()
-      .slice(0, 2);
-
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
-        {/* Header */}
-        <View style={styles.header}>
-          <Text style={styles.headerTitle}>Profile</Text>
-        </View>
-
-        {/* Avatar + name */}
-        <View style={styles.avatarSection}>
+    <>
+      <Screen title="Profile">
+        <Card style={styles.profileCard}>
           <View style={styles.avatar}>
             <Text style={styles.avatarText}>
               {getInitials(user?.name ?? "U")}
@@ -172,493 +182,256 @@ export default function ProfileScreen() {
           <Text style={styles.userName}>{user?.name}</Text>
           <Text style={styles.userEmail}>{user?.email}</Text>
           <TouchableOpacity
-            style={styles.editProfileBtn}
+            style={styles.editBtn}
             onPress={() => {
               setName(user?.name ?? "");
               setSelectedCurrency(user?.currency ?? "INR");
               setEditModalVisible(true);
             }}
           >
-            <Ionicons
-              name={"pencil-outline" as any}
-              size={14}
-              color="#0D0D0D"
-            />
-            <Text style={styles.editProfileBtnText}>Edit profile</Text>
+            <Ionicons name="pencil-outline" size={14} color={colors.primary} />
+            <Text style={styles.editBtnText}>Edit profile</Text>
           </TouchableOpacity>
-        </View>
 
-        {/* Stats */}
-        <View style={styles.statsRow}>
-          <View style={styles.statCard}>
-            <Text style={styles.statValue}>{stats.totalTransactions}</Text>
-            <Text style={styles.statLabel}>Transactions</Text>
-          </View>
-          <View style={styles.statDivider} />
-          <View style={styles.statCard}>
-            <Text style={styles.statValue}>
-              ₹{stats.monthTotal.toLocaleString()}
-            </Text>
-            <Text style={styles.statLabel}>This month</Text>
-          </View>
-          <View style={styles.statDivider} />
-          <View style={styles.statCard}>
-            <Text style={styles.statValue}>{stats.totalCategories}</Text>
-            <Text style={styles.statLabel}>Categories</Text>
-          </View>
-        </View>
-
-        {/* Settings */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Settings</Text>
-          <View style={styles.settingsCard}>
-            <View style={styles.settingRow}>
-              <View style={styles.settingLeft}>
-                <View
-                  style={[styles.settingIcon, { backgroundColor: "#39FF1422" }]}
+          <View style={styles.statsRow}>
+            {[
+              ["Expenses", String(stats.totalTransactions)],
+              ["This month", formatMoney(stats.monthTotal)],
+              ["Categories", String(stats.totalCategories)],
+            ].map(([label, value]) => (
+              <View key={label} style={styles.stat}>
+                <Text
+                  style={styles.statValue}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
                 >
-                  <Ionicons
-                    name={"notifications-outline" as any}
-                    size={18}
-                    color="#39FF14"
-                  />
-                </View>
-                <View>
-                  <Text style={styles.settingLabel}>Notifications</Text>
-                  <Text style={styles.settingSubLabel}>Budget alerts</Text>
-                </View>
+                  {value}
+                </Text>
+                <Text style={styles.statLabel}>{label}</Text>
               </View>
-              <Switch
-                value={notificationsEnabled}
-                onValueChange={setNotificationsEnabled}
-                trackColor={{ false: "#2A2A2A", true: "#39FF14" }}
-                thumbColor="#FFFFFF"
-              />
-            </View>
-
-            <View style={styles.divider} />
-
-            <TouchableOpacity
-              style={styles.settingRow}
-              onPress={() => setPasswordModalVisible(true)}
-            >
-              <View style={styles.settingLeft}>
-                <View
-                  style={[styles.settingIcon, { backgroundColor: "#85B7EB22" }]}
-                >
-                  <Ionicons
-                    name={"lock-closed-outline" as any}
-                    size={18}
-                    color="#85B7EB"
-                  />
-                </View>
-                <View>
-                  <Text style={styles.settingLabel}>Change password</Text>
-                  <Text style={styles.settingSubLabel}>
-                    Update your password
-                  </Text>
-                </View>
-              </View>
-              <Ionicons
-                name={"chevron-forward" as any}
-                size={16}
-                color="#8A8A8A"
-              />
-            </TouchableOpacity>
-
-            <View style={styles.divider} />
-
-            <TouchableOpacity style={styles.settingRow}>
-              <View style={styles.settingLeft}>
-                <View
-                  style={[styles.settingIcon, { backgroundColor: "#FAC77522" }]}
-                >
-                  <Ionicons
-                    name={"pricetag-outline" as any}
-                    size={18}
-                    color="#FAC775"
-                  />
-                </View>
-                <View>
-                  <Text style={styles.settingLabel}>Categories</Text>
-                  <Text style={styles.settingSubLabel}>
-                    Manage your categories
-                  </Text>
-                </View>
-              </View>
-              <Ionicons
-                name={"chevron-forward" as any}
-                size={16}
-                color="#8A8A8A"
-              />
-            </TouchableOpacity>
-
-            <View style={styles.divider} />
-
-            <TouchableOpacity style={styles.settingRow}>
-              <View style={styles.settingLeft}>
-                <View
-                  style={[styles.settingIcon, { backgroundColor: "#F0997B22" }]}
-                >
-                  <Ionicons
-                    name={"download-outline" as any}
-                    size={18}
-                    color="#F0997B"
-                  />
-                </View>
-                <View>
-                  <Text style={styles.settingLabel}>Export data</Text>
-                  <Text style={styles.settingSubLabel}>Download as CSV</Text>
-                </View>
-              </View>
-              <Ionicons
-                name={"chevron-forward" as any}
-                size={16}
-                color="#8A8A8A"
-              />
-            </TouchableOpacity>
+            ))}
           </View>
-        </View>
+        </Card>
 
-        {/* Logout */}
-        <TouchableOpacity style={styles.logoutBtn} onPress={handleLogout}>
-          <Ionicons name={"log-out-outline" as any} size={18} color="#FF4C4C" />
-          <Text style={styles.logoutText}>Log out</Text>
-        </TouchableOpacity>
+        <Text style={styles.sectionTitle}>Account</Text>
+        <Card style={styles.settings}>
+          <SettingRow
+            icon="lock-closed-outline"
+            color={colors.blue}
+            label="Change password"
+            hint="Update your password"
+            onPress={() => setPasswordModalVisible(true)}
+          />
+        </Card>
 
-        {/* Delete account */}
+        <Text style={styles.sectionTitle}>Preferences</Text>
+        <Card style={styles.settings}>
+          <SettingRow
+            icon="notifications-outline"
+            color={colors.primary}
+            label="Notifications"
+            hint="Budget alerts"
+          />
+          <SettingRow
+            icon="pricetag-outline"
+            color={colors.warning}
+            label="Categories"
+            hint="Manage your categories"
+            divider
+          />
+          <SettingRow
+            icon="download-outline"
+            color="#F0997B"
+            label="Export data"
+            hint="Download as CSV"
+            divider
+          />
+        </Card>
+
+        <Button
+          label="Log out"
+          icon="log-out-outline"
+          variant="danger"
+          onPress={handleLogout}
+        />
         <TouchableOpacity
           style={styles.deleteBtn}
           onPress={handleDeleteAccount}
         >
           <Text style={styles.deleteText}>Delete account</Text>
         </TouchableOpacity>
+      </Screen>
 
-        <View style={{ height: 100 }} />
-      </ScrollView>
-
-      {/* Edit Profile Modal */}
-      <Modal
+      <BottomSheet
         visible={editModalVisible}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setEditModalVisible(false)}
+        title="Edit profile"
+        onClose={() => setEditModalVisible(false)}
       >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalBox}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Edit profile</Text>
-              <TouchableOpacity onPress={() => setEditModalVisible(false)}>
-                <Ionicons
-                  name={"close-outline" as any}
-                  size={22}
-                  color="#8A8A8A"
-                />
-              </TouchableOpacity>
-            </View>
-
-            <Text style={styles.modalLabel}>Full name</Text>
-            <TextInput
-              style={styles.modalInput}
-              value={name}
-              onChangeText={setName}
-              placeholderTextColor="#555"
-              placeholder="Your name"
-            />
-
-            <Text style={styles.modalLabel}>Currency</Text>
-            <View style={styles.currencyRow}>
-              {currencies.map((c) => (
-                <TouchableOpacity
-                  key={c}
-                  style={[
-                    styles.currencyChip,
-                    selectedCurrency === c && styles.currencyChipActive,
-                  ]}
-                  onPress={() => setSelectedCurrency(c)}
-                >
-                  <Text
-                    style={[
-                      styles.currencyText,
-                      selectedCurrency === c && styles.currencyTextActive,
-                    ]}
-                  >
-                    {c}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-
+        <Input
+          label="Full name"
+          icon="person-outline"
+          placeholder="Your name"
+          value={name}
+          onChangeText={setName}
+        />
+        <Text style={styles.fieldLabel}>Currency</Text>
+        <View style={styles.currencyRow}>
+          {currencies.map((c) => (
             <TouchableOpacity
-              style={[styles.modalSaveBtn, saving && { opacity: 0.6 }]}
-              onPress={handleSaveProfile}
-              disabled={saving}
+              key={c}
+              style={[styles.chip, selectedCurrency === c && styles.chipActive]}
+              onPress={() => setSelectedCurrency(c)}
             >
-              {saving ? (
-                <ActivityIndicator color="#0D0D0D" />
-              ) : (
-                <Text style={styles.modalSaveBtnText}>Save changes</Text>
-              )}
+              <Text
+                style={[
+                  styles.chipText,
+                  selectedCurrency === c && styles.chipTextActive,
+                ]}
+              >
+                {c}
+              </Text>
             </TouchableOpacity>
-          </View>
+          ))}
         </View>
-      </Modal>
+        <Button
+          label="Save changes"
+          onPress={handleSaveProfile}
+          loading={saving}
+        />
+      </BottomSheet>
 
-      {/* Change Password Modal */}
-      <Modal
+      <BottomSheet
         visible={passwordModalVisible}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setPasswordModalVisible(false)}
+        title="Change password"
+        onClose={() => setPasswordModalVisible(false)}
       >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalBox}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Change password</Text>
-              <TouchableOpacity onPress={() => setPasswordModalVisible(false)}>
-                <Ionicons
-                  name={"close-outline" as any}
-                  size={22}
-                  color="#8A8A8A"
-                />
-              </TouchableOpacity>
-            </View>
-
-            <Text style={styles.modalLabel}>Current password</Text>
-            <View style={styles.passwordContainer}>
-              <TextInput
-                style={styles.passwordInput}
-                value={currentPassword}
-                onChangeText={setCurrentPassword}
-                secureTextEntry={!showCurrent}
-                placeholderTextColor="#555"
-                placeholder="••••••••"
-              />
-              <TouchableOpacity onPress={() => setShowCurrent(!showCurrent)}>
-                <Text style={styles.showHide}>
-                  {showCurrent ? "Hide" : "Show"}
-                </Text>
-              </TouchableOpacity>
-            </View>
-
-            <Text style={styles.modalLabel}>New password</Text>
-            <View style={styles.passwordContainer}>
-              <TextInput
-                style={styles.passwordInput}
-                value={newPassword}
-                onChangeText={setNewPassword}
-                secureTextEntry={!showNew}
-                placeholderTextColor="#555"
-                placeholder="Min. 6 characters"
-              />
-              <TouchableOpacity onPress={() => setShowNew(!showNew)}>
-                <Text style={styles.showHide}>{showNew ? "Hide" : "Show"}</Text>
-              </TouchableOpacity>
-            </View>
-
-            <Text style={styles.modalLabel}>Confirm new password</Text>
-            <View style={styles.passwordContainer}>
-              <TextInput
-                style={styles.passwordInput}
-                value={confirmPassword}
-                onChangeText={setConfirmPassword}
-                secureTextEntry={!showConfirm}
-                placeholderTextColor="#555"
-                placeholder="••••••••"
-              />
-              <TouchableOpacity onPress={() => setShowConfirm(!showConfirm)}>
-                <Text style={styles.showHide}>
-                  {showConfirm ? "Hide" : "Show"}
-                </Text>
-              </TouchableOpacity>
-            </View>
-
-            <TouchableOpacity
-              style={[styles.modalSaveBtn, saving && { opacity: 0.6 }]}
-              onPress={handleChangePassword}
-              disabled={saving}
-            >
-              {saving ? (
-                <ActivityIndicator color="#0D0D0D" />
-              ) : (
-                <Text style={styles.modalSaveBtnText}>Update password</Text>
-              )}
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
-    </SafeAreaView>
+        <Input
+          label="Current password"
+          icon="lock-closed-outline"
+          placeholder="••••••••"
+          password
+          value={currentPassword}
+          onChangeText={setCurrentPassword}
+        />
+        <Input
+          label="New password"
+          icon="key-outline"
+          placeholder="Min. 6 characters"
+          password
+          value={newPassword}
+          onChangeText={setNewPassword}
+        />
+        <Input
+          label="Confirm new password"
+          icon="key-outline"
+          placeholder="••••••••"
+          password
+          value={confirmPassword}
+          onChangeText={setConfirmPassword}
+        />
+        <Button
+          label="Update password"
+          onPress={handleChangePassword}
+          loading={saving}
+        />
+      </BottomSheet>
+    </>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: "#0D0D0D" },
-  container: { flex: 1, paddingHorizontal: 20 },
-  header: { paddingTop: 20, marginBottom: 24 },
-  headerTitle: { fontSize: 22, fontWeight: "700", color: "#FFFFFF" },
-  avatarSection: { alignItems: "center", marginBottom: 24 },
+  flex: { flex: 1 },
+  profileCard: { alignItems: "center", marginBottom: 24, paddingTop: 24 },
   avatar: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
-    backgroundColor: "#39FF14",
+    width: 76,
+    height: 76,
+    borderRadius: 38,
+    backgroundColor: colors.primary,
     justifyContent: "center",
     alignItems: "center",
     marginBottom: 12,
   },
-  avatarText: { fontSize: 26, fontWeight: "700", color: "#0D0D0D" },
-  userName: {
-    fontSize: 20,
-    fontWeight: "700",
-    color: "#FFFFFF",
-    marginBottom: 4,
-  },
-  userEmail: { fontSize: 13, color: "#8A8A8A", marginBottom: 14 },
-  editProfileBtn: {
+  avatarText: { fontSize: 26, fontWeight: "800", color: colors.onPrimary },
+  userName: { fontSize: 20, fontWeight: "700", color: colors.text },
+  userEmail: { fontSize: 13, color: colors.muted, marginTop: 3 },
+  editBtn: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    backgroundColor: "#39FF14",
-    paddingHorizontal: 16,
+    backgroundColor: colors.primarySoft,
+    paddingHorizontal: 14,
     paddingVertical: 8,
-    borderRadius: 20,
+    borderRadius: radius.pill,
+    marginTop: 14,
   },
-  editProfileBtnText: { color: "#0D0D0D", fontSize: 13, fontWeight: "600" },
+  editBtnText: { color: colors.primary, fontSize: 13, fontWeight: "600" },
   statsRow: {
     flexDirection: "row",
-    backgroundColor: "#1A1A1A",
-    borderRadius: 14,
-    padding: 16,
-    marginBottom: 24,
-    borderWidth: 0.5,
-    borderColor: "#2A2A2A",
+    alignSelf: "stretch",
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    marginTop: 20,
+    paddingTop: 16,
   },
-  statCard: { flex: 1, alignItems: "center" },
-  statValue: {
-    fontSize: 18,
-    fontWeight: "700",
-    color: "#39FF14",
-    marginBottom: 4,
-  },
-  statLabel: { fontSize: 11, color: "#8A8A8A" },
-  statDivider: { width: 0.5, backgroundColor: "#2A2A2A", marginVertical: 4 },
-  section: { marginBottom: 24 },
+  stat: { flex: 1, alignItems: "center" },
+  statValue: { fontSize: 18, fontWeight: "700", color: colors.text },
+  statLabel: { fontSize: 12, color: colors.muted, marginTop: 2 },
   sectionTitle: {
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: "600",
-    color: "#8A8A8A",
-    marginBottom: 12,
-    textTransform: "uppercase",
-    letterSpacing: 0.5,
+    color: colors.muted,
+    marginBottom: 10,
   },
-  settingsCard: {
-    backgroundColor: "#1A1A1A",
-    borderRadius: 14,
-    borderWidth: 0.5,
-    borderColor: "#2A2A2A",
-    overflow: "hidden",
-  },
+  settings: { paddingVertical: 4, paddingHorizontal: 14, marginBottom: 20 },
   settingRow: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
-    padding: 14,
+    gap: 12,
+    paddingVertical: 12,
   },
-  settingLeft: { flexDirection: "row", alignItems: "center", gap: 12 },
-  settingIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    justifyContent: "center",
-    alignItems: "center",
+  divider: { borderTopWidth: 1, borderTopColor: colors.border },
+  settingLabel: { fontSize: 15, color: colors.text, fontWeight: "600" },
+  settingHint: { fontSize: 12, color: colors.muted, marginTop: 2 },
+  soon: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: colors.muted,
+    backgroundColor: colors.surfaceAlt,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: radius.pill,
+    overflow: "hidden",
   },
-  settingLabel: { fontSize: 14, color: "#FFFFFF", fontWeight: "500" },
-  settingSubLabel: { fontSize: 12, color: "#8A8A8A", marginTop: 1 },
-  divider: { height: 0.5, backgroundColor: "#2A2A2A", marginHorizontal: 14 },
-  logoutBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    backgroundColor: "#FF4C4C22",
-    borderRadius: 12,
-    padding: 14,
-    marginBottom: 12,
-    borderWidth: 0.5,
-    borderColor: "#FF4C4C55",
+  deleteBtn: { alignItems: "center", padding: 16 },
+  deleteText: {
+    color: colors.faint,
+    fontSize: 13,
+    textDecorationLine: "underline",
   },
-  logoutText: { color: "#FF4C4C", fontSize: 15, fontWeight: "600" },
-  deleteBtn: { alignItems: "center", padding: 12, marginBottom: 8 },
-  deleteText: { color: "#555", fontSize: 13, textDecorationLine: "underline" },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: "rgba(0,0,0,0.7)",
-    justifyContent: "flex-end",
+  fieldLabel: {
+    fontSize: 13,
+    fontWeight: "600",
+    color: colors.muted,
+    marginBottom: 8,
   },
-  modalBox: {
-    backgroundColor: "#1A1A1A",
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    padding: 24,
-  },
-  modalHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: 20,
-  },
-  modalTitle: { fontSize: 16, fontWeight: "600", color: "#FFFFFF" },
-  modalLabel: { fontSize: 13, color: "#8A8A8A", marginBottom: 8 },
-  modalInput: {
-    backgroundColor: "#0D0D0D",
-    borderWidth: 0.5,
-    borderColor: "#333",
-    borderRadius: 10,
-    padding: 14,
-    color: "#FFFFFF",
-    fontSize: 14,
-    marginBottom: 16,
-  },
-  passwordContainer: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "#0D0D0D",
-    borderWidth: 0.5,
-    borderColor: "#333",
-    borderRadius: 10,
-    paddingHorizontal: 14,
-    marginBottom: 16,
-  },
-  passwordInput: {
-    flex: 1,
-    paddingVertical: 14,
-    color: "#FFFFFF",
-    fontSize: 14,
-  },
-  showHide: { color: "#39FF14", fontSize: 13 },
   currencyRow: {
     flexDirection: "row",
-    gap: 8,
     flexWrap: "wrap",
+    gap: 8,
     marginBottom: 20,
   },
-  currencyChip: {
+  chip: {
     paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 20,
-    backgroundColor: "#0D0D0D",
-    borderWidth: 0.5,
-    borderColor: "#333",
+    paddingVertical: 9,
+    borderRadius: radius.pill,
+    backgroundColor: colors.bg,
+    borderWidth: 1,
+    borderColor: colors.border,
   },
-  currencyChipActive: { backgroundColor: "#39FF14", borderColor: "#39FF14" },
-  currencyText: { fontSize: 13, color: "#8A8A8A", fontWeight: "500" },
-  currencyTextActive: { color: "#0D0D0D", fontWeight: "700" },
-  modalSaveBtn: {
-    backgroundColor: "#39FF14",
-    borderRadius: 10,
-    padding: 14,
-    alignItems: "center",
-    marginTop: 4,
+  chipActive: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
   },
-  modalSaveBtnText: { color: "#0D0D0D", fontWeight: "700", fontSize: 15 },
+  chipText: { fontSize: 13, color: colors.muted, fontWeight: "600" },
+  chipTextActive: { color: colors.onPrimary, fontWeight: "700" },
 });

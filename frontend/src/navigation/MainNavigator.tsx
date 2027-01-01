@@ -1,10 +1,13 @@
+import { View, StyleSheet } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import HomeScreen from "../screens/HomeScreen";
 import ReportsScreen from "../screens/ReportsScreen";
 import AddExpenseScreen from "../screens/AddExpenseScreen";
 import BudgetScreen from "../screens/BudgetScreen";
 import ProfileScreen from "../screens/ProfileScreen";
+import { colors } from "../theme";
 
 export type MainTabParamList = {
   Home: undefined;
@@ -16,35 +19,43 @@ export type MainTabParamList = {
 
 const Tab = createBottomTabNavigator<MainTabParamList>();
 
+const ICONS = {
+  Home: ["home", "home-outline"],
+  Reports: ["pie-chart", "pie-chart-outline"],
+  AddExpense: ["add", "add"],
+  Budget: ["wallet", "wallet-outline"],
+  Profile: ["person", "person-outline"],
+} as const;
+
 export default function MainNavigator() {
+  const insets = useSafeAreaInsets();
+
   return (
     <Tab.Navigator
       screenOptions={({ route }) => ({
         headerShown: false,
         tabBarStyle: {
-          backgroundColor: "#0D0D0D",
-          borderTopColor: "#1A1A1A",
-          height: 60,
-          paddingBottom: 8,
+          backgroundColor: colors.surface,
+          borderTopColor: colors.border,
+          height: 64 + insets.bottom,
+          paddingTop: 6,
+          paddingBottom: 8 + insets.bottom,
         },
-        tabBarActiveTintColor: "#39FF14",
-        tabBarInactiveTintColor: "#8A8A8A",
-        tabBarIcon: ({ focused, color, size }) => {
-          let iconName: keyof typeof Ionicons.glyphMap;
+        tabBarLabelStyle: { fontSize: 11, fontWeight: "600" },
+        tabBarActiveTintColor: colors.primary,
+        tabBarInactiveTintColor: colors.muted,
+        tabBarIcon: ({ focused, color }) => {
+          const name = ICONS[route.name][focused ? 0 : 1];
 
-          if (route.name === "Home") {
-            iconName = focused ? "home" : "home-outline";
-          } else if (route.name === "Reports") {
-            iconName = focused ? "pie-chart" : "pie-chart-outline";
-          } else if (route.name === "AddExpense") {
-            iconName = focused ? "add-circle" : "add-circle-outline";
-          } else if (route.name === "Budget") {
-            iconName = focused ? "wallet" : "wallet-outline";
-          } else {
-            iconName = focused ? "person" : "person-outline";
+          // raised action button in the middle of the bar
+          if (route.name === "AddExpense") {
+            return (
+              <View style={styles.addButton}>
+                <Ionicons name={name} size={30} color={colors.onPrimary} />
+              </View>
+            );
           }
-
-          return <Ionicons name={iconName} size={size} color={color} />;
+          return <Ionicons name={name} size={22} color={color} />;
         },
       })}
     >
@@ -60,3 +71,17 @@ export default function MainNavigator() {
     </Tab.Navigator>
   );
 }
+
+const styles = StyleSheet.create({
+  addButton: {
+    width: 54,
+    height: 54,
+    borderRadius: 27,
+    marginTop: -26,
+    backgroundColor: colors.primary,
+    borderWidth: 4,
+    borderColor: colors.bg,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+});

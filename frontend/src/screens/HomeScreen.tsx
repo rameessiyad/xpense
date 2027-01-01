@@ -1,15 +1,5 @@
 import React, { useState, useCallback } from "react";
-import {
-  View,
-  Text,
-  StyleSheet,
-  ScrollView,
-  TouchableOpacity,
-  ActivityIndicator,
-  Alert,
-  RefreshControl,
-} from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { View, Text, StyleSheet, TouchableOpacity, Alert } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import { BottomTabNavigationProp } from "@react-navigation/bottom-tabs";
@@ -18,20 +8,18 @@ import { getTodayTransactions, getMonthToDate } from "../api/transactionApi";
 import { getBudgets, BudgetData } from "../api/budgetApi";
 import { MainTabParamList } from "../navigation/MainNavigator";
 import { Transaction } from "../types";
+import Screen from "../components/Screen";
+import Card from "../components/Card";
+import ProgressBar from "../components/ProgressBar";
+import TransactionItem from "../components/TransactionItem";
+import { colors, radius, usageColor } from "../theme";
+import { daysLeftInMonth, formatMoney, getInitials } from "../utils/format";
 
-const categoryColors: Record<string, string> = {
-  Food: "#39FF14",
-  Groceries: "#FAC775",
-  "Tea/Coffee": "#F0997B",
-  Travel: "#85B7EB",
-  Petrol: "#F4C0D1",
-  Recharges: "#B4A0F5",
-  Wifi: "#B4A0F5",
-  Electricity: "#FAC775",
-  "Water Bill": "#85B7EB",
-  EMI: "#F0997B",
-  Home: "#85B7EB",
-  Others: "#8A8A8A",
+const getGreeting = () => {
+  const hour = new Date().getHours();
+  if (hour < 12) return "Good morning";
+  if (hour < 17) return "Good afternoon";
+  return "Good evening";
 };
 
 export default function HomeScreen() {
@@ -77,272 +65,178 @@ export default function HomeScreen() {
   };
 
   const remaining = budget?.remaining ?? 0;
-  const progressPercent = Math.min(budget?.percentage ?? 0, 100);
-
-  const getGreeting = () => {
-    const hour = new Date().getHours();
-    if (hour < 12) return "Good morning 🌅";
-    if (hour < 17) return "Good afternoon ☀️";
-    return "Good evening 👋";
-  };
-
-  if (loading) {
-    return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#39FF14" />
-      </View>
-    );
-  }
+  const dailyAllowance = Math.max(0, Math.floor(remaining / daysLeftInMonth()));
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <ScrollView
-        style={styles.container}
-        showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={onRefresh}
-            tintColor="#39FF14"
-          />
-        }
-      >
-        {/* Header */}
-        <View style={styles.header}>
-          <View>
-            <Text style={styles.greeting}>{getGreeting()}</Text>
-            <Text style={styles.username}>{user?.name ?? "User"}</Text>
-          </View>
-          <TouchableOpacity style={styles.bellBtn}>
-            <Ionicons
-              name={"notifications-outline" as any}
-              size={22}
-              color="#39FF14"
-            />
-          </TouchableOpacity>
+    <Screen loading={loading} refreshing={refreshing} onRefresh={onRefresh}>
+      {/* Header */}
+      <View style={styles.header}>
+        <View style={styles.flex}>
+          <Text style={styles.greeting}>{getGreeting()}</Text>
+          <Text style={styles.username} numberOfLines={1}>
+            {user?.name ?? "User"}
+          </Text>
         </View>
+        <TouchableOpacity
+          style={styles.avatar}
+          onPress={() => navigation.navigate("Profile")}
+        >
+          <Text style={styles.avatarText}>
+            {getInitials(user?.name ?? "U")}
+          </Text>
+        </TouchableOpacity>
+      </View>
 
-        {/* Today + Month cards */}
-        <View style={styles.cardRow}>
-          <View style={styles.card}>
-            <Text style={styles.cardLabel}>Today</Text>
-            <Text style={styles.cardAmount}>
-              ₹{todayTotal.toLocaleString()}
-            </Text>
-            <Text style={styles.cardSub}>spent</Text>
-          </View>
-          <View style={styles.card}>
-            <Text style={styles.cardLabel}>This month</Text>
-            <Text style={styles.cardAmount}>
-              ₹{monthTotal.toLocaleString()}
-            </Text>
-            <Text style={styles.cardSub}>spent</Text>
-          </View>
-        </View>
+      {/* Month summary */}
+      <Card style={styles.hero}>
+        <Text style={styles.heroLabel}>Spent this month</Text>
+        <Text style={styles.heroAmount} numberOfLines={1} adjustsFontSizeToFit>
+          {formatMoney(monthTotal)}
+        </Text>
 
-        {/* Budget progress */}
         {budget ? (
-          <View style={styles.budgetBox}>
-            <View style={styles.budgetHeader}>
-              <Text style={styles.budgetTitle}>Monthly budget</Text>
-              <Text style={styles.budgetAmount}>
-                ₹{budget.spent.toLocaleString()} / ₹
-                {budget.monthlyLimit.toLocaleString()}
+          <>
+            <ProgressBar percentage={budget.percentage} height={10} />
+            <View style={styles.between}>
+              <Text
+                style={[
+                  styles.heroNote,
+                  { color: usageColor(budget.percentage) },
+                ]}
+              >
+                {remaining >= 0
+                  ? `${formatMoney(remaining)} left`
+                  : `Over by ${formatMoney(-remaining)}`}
+              </Text>
+              <Text style={styles.heroNote}>
+                of {formatMoney(budget.monthlyLimit)}
               </Text>
             </View>
-            <View style={styles.progressBar}>
-              <View
-                style={[
-                  styles.progressFill,
-                  { width: `${progressPercent}%` as any },
-                  progressPercent >= 90 && styles.progressDanger,
-                ]}
-              />
-            </View>
-            {remaining <= 2000 && (
-              <View style={styles.warningRow}>
-                <Ionicons
-                  name={"warning-outline" as any}
-                  size={14}
-                  color="#FAC775"
-                />
-                <Text style={styles.warningText}>
-                  {remaining > 0
-                    ? `Only ₹${remaining.toLocaleString()} left to reach your limit`
-                    : remaining === 0
-                      ? "You have reached your limit"
-                      : `Over your limit by ₹${(-remaining).toLocaleString()}`}
-                </Text>
-              </View>
-            )}
-          </View>
+          </>
         ) : (
           <TouchableOpacity
-            style={styles.budgetBox}
+            style={styles.setBudget}
             onPress={() => navigation.navigate("Budget")}
           >
-            <Text style={styles.budgetTitle}>Monthly budget</Text>
-            <Text style={styles.budgetAmount}>
-              Not set for this month. Tap to set a limit.
-            </Text>
+            <Ionicons name="add-circle" size={18} color={colors.primary} />
+            <Text style={styles.setBudgetText}>Set a monthly budget</Text>
           </TouchableOpacity>
         )}
+      </Card>
 
-        {/* Today's transactions */}
-        <View style={styles.section}>
-          <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>Today's entries</Text>
+      {/* Quick stats */}
+      <View style={styles.statRow}>
+        <Card style={styles.stat}>
+          <Ionicons name="today-outline" size={20} color={colors.blue} />
+          <Text style={styles.statValue} numberOfLines={1} adjustsFontSizeToFit>
+            {formatMoney(todayTotal)}
+          </Text>
+          <Text style={styles.statLabel}>Spent today</Text>
+        </Card>
+        <Card style={styles.stat}>
+          <Ionicons
+            name="speedometer-outline"
+            size={20}
+            color={colors.warning}
+          />
+          <Text style={styles.statValue} numberOfLines={1} adjustsFontSizeToFit>
+            {budget ? formatMoney(dailyAllowance) : "—"}
+          </Text>
+          <Text style={styles.statLabel}>Safe to spend per day</Text>
+        </Card>
+      </View>
+
+      {/* Today's transactions */}
+      <Text style={styles.sectionTitle}>Today's expenses</Text>
+      <Card style={styles.list}>
+        {transactions.length === 0 ? (
+          <View style={styles.empty}>
+            <Ionicons name="receipt-outline" size={36} color={colors.faint} />
+            <Text style={styles.emptyText}>No expenses today</Text>
+            <Text style={styles.emptySubText}>
+              Tap + to add your first one
+            </Text>
           </View>
-
-          {transactions.length === 0 ? (
-            <View style={styles.emptyBox}>
-              <Ionicons
-                name={"receipt-outline" as any}
-                size={40}
-                color="#2A2A2A"
-              />
-              <Text style={styles.emptyText}>No entries today</Text>
-              <Text style={styles.emptySubText}>
-                Tap + to add your first expense
-              </Text>
-            </View>
-          ) : (
-            transactions.map((t) => {
-              const color = categoryColors[t.categoryId?.name] ?? "#8A8A8A";
-              return (
-                <View key={t._id} style={styles.txRow}>
-                  <View
-                    style={[styles.txIcon, { backgroundColor: color + "22" }]}
-                  >
-                    <Ionicons
-                      name={t.categoryId?.icon as any}
-                      size={18}
-                      color={color}
-                    />
-                  </View>
-                  <View style={styles.txInfo}>
-                    <Text style={styles.txTitle}>
-                      {t.categoryId?.name ?? "Unknown"}
-                    </Text>
-                    <Text style={styles.txMeta}>
-                      {t.note ? t.note : t.categoryId?.group} ·{" "}
-                      {new Date(t.date).toLocaleTimeString("en-IN", {
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })}
-                    </Text>
-                  </View>
-                  <Text style={styles.txAmount}>
-                    -₹{t.amount.toLocaleString()}
-                  </Text>
-                </View>
-              );
-            })
-          )}
-        </View>
-
-        <View style={{ height: 100 }} />
-      </ScrollView>
-    </SafeAreaView>
+        ) : (
+          transactions.map((t, i) => (
+            <TransactionItem key={t._id} transaction={t} divider={i > 0} />
+          ))
+        )}
+      </Card>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: "#0D0D0D" },
-  loadingContainer: {
-    flex: 1,
-    backgroundColor: "#0D0D0D",
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  container: { flex: 1, paddingHorizontal: 20 },
+  flex: { flex: 1 },
   header: {
     flexDirection: "row",
-    justifyContent: "space-between",
     alignItems: "center",
-    paddingTop: 20,
+    paddingTop: 16,
     marginBottom: 20,
   },
-  greeting: { fontSize: 13, color: "#8A8A8A" },
-  username: { fontSize: 20, fontWeight: "700", color: "#FFFFFF", marginTop: 2 },
-  bellBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: "#1A1A1A",
+  greeting: { fontSize: 13, color: colors.muted },
+  username: {
+    fontSize: 22,
+    fontWeight: "800",
+    color: colors.text,
+    marginTop: 2,
+  },
+  avatar: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: colors.primarySoft,
+    borderWidth: 1,
+    borderColor: colors.primary,
     justifyContent: "center",
     alignItems: "center",
   },
-  cardRow: { flexDirection: "row", gap: 12, marginBottom: 16 },
-  card: {
-    flex: 1,
-    backgroundColor: "#1A1A1A",
-    borderRadius: 14,
-    padding: 16,
-    borderWidth: 0.5,
-    borderColor: "#2A2A2A",
+  avatarText: { color: colors.primary, fontWeight: "700", fontSize: 14 },
+  hero: { padding: 22, marginBottom: 12, borderColor: colors.primary + "40" },
+  heroLabel: { fontSize: 13, color: colors.muted },
+  heroAmount: {
+    fontSize: 42,
+    fontWeight: "800",
+    color: colors.text,
+    letterSpacing: -1,
+    marginTop: 4,
+    marginBottom: 18,
   },
-  cardLabel: { fontSize: 12, color: "#8A8A8A", marginBottom: 6 },
-  cardAmount: { fontSize: 22, fontWeight: "700", color: "#39FF14" },
-  cardSub: { fontSize: 11, color: "#555", marginTop: 2 },
-  budgetBox: {
-    backgroundColor: "#1A1A1A",
-    borderRadius: 14,
-    padding: 16,
-    marginBottom: 24,
-    borderWidth: 0.5,
-    borderColor: "#2A2A2A",
-  },
-  budgetHeader: {
+  between: {
     flexDirection: "row",
     justifyContent: "space-between",
-    marginBottom: 10,
-  },
-  budgetTitle: { fontSize: 13, color: "#8A8A8A" },
-  budgetAmount: { fontSize: 13, color: "#FFFFFF", fontWeight: "500" },
-  progressBar: {
-    height: 6,
-    backgroundColor: "#333",
-    borderRadius: 3,
-    overflow: "hidden",
-  },
-  progressFill: { height: "100%", backgroundColor: "#39FF14", borderRadius: 3 },
-  progressDanger: { backgroundColor: "#FAC775" },
-  warningRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
     marginTop: 10,
   },
-  warningText: { fontSize: 12, color: "#FAC775" },
-  section: { marginBottom: 16 },
-  sectionHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: 14,
-  },
-  sectionTitle: { fontSize: 16, fontWeight: "600", color: "#FFFFFF" },
-  emptyBox: { alignItems: "center", paddingVertical: 40, gap: 8 },
-  emptyText: { fontSize: 15, color: "#555", fontWeight: "500" },
-  emptySubText: { fontSize: 13, color: "#333" },
-  txRow: {
+  heroNote: { fontSize: 13, fontWeight: "600", color: colors.muted },
+  setBudget: {
     flexDirection: "row",
     alignItems: "center",
-    paddingVertical: 12,
-    borderBottomWidth: 0.5,
-    borderBottomColor: "#1E1E1E",
-    gap: 12,
+    alignSelf: "flex-start",
+    gap: 6,
+    backgroundColor: colors.primarySoft,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: radius.pill,
   },
-  txIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: 10,
-    justifyContent: "center",
-    alignItems: "center",
+  setBudgetText: { color: colors.primary, fontWeight: "600", fontSize: 13 },
+  statRow: { flexDirection: "row", gap: 12, marginBottom: 26 },
+  stat: { flex: 1, padding: 16 },
+  statValue: {
+    fontSize: 22,
+    fontWeight: "700",
+    color: colors.text,
+    marginTop: 10,
   },
-  txInfo: { flex: 1 },
-  txTitle: { fontSize: 14, fontWeight: "500", color: "#FFFFFF" },
-  txMeta: { fontSize: 12, color: "#8A8A8A", marginTop: 2 },
-  txAmount: { fontSize: 15, fontWeight: "600", color: "#FFFFFF" },
+  statLabel: { fontSize: 12, color: colors.muted, marginTop: 2 },
+  sectionTitle: {
+    fontSize: 16,
+    fontWeight: "700",
+    color: colors.text,
+    marginBottom: 12,
+  },
+  list: { paddingVertical: 4, paddingHorizontal: 16 },
+  empty: { alignItems: "center", paddingVertical: 32, gap: 6 },
+  emptyText: { fontSize: 15, color: colors.muted, fontWeight: "600" },
+  emptySubText: { fontSize: 13, color: colors.faint },
 });

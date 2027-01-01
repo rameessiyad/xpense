@@ -1,16 +1,5 @@
 import React, { useState, useCallback } from "react";
-import {
-  View,
-  Text,
-  StyleSheet,
-  ScrollView,
-  TouchableOpacity,
-  TextInput,
-  Alert,
-  Modal,
-  ActivityIndicator,
-} from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { View, Text, StyleSheet, TouchableOpacity, Alert } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect } from "@react-navigation/native";
 import {
@@ -19,6 +8,22 @@ import {
   updateBudget,
   BudgetData,
 } from "../api/budgetApi";
+import Screen from "../components/Screen";
+import Card from "../components/Card";
+import ProgressBar from "../components/ProgressBar";
+import CategoryIcon from "../components/CategoryIcon";
+import BottomSheet from "../components/BottomSheet";
+import Input from "../components/Input";
+import Button from "../components/Button";
+import { categoryColor, colors, radius, usageColor } from "../theme";
+import { daysLeftInMonth, formatMoney } from "../utils/format";
+
+const getStatus = (pct: number) => {
+  if (pct >= 100) return "Exceeded";
+  if (pct >= 90) return "Almost full";
+  if (pct >= 75) return "High usage";
+  return "On track";
+};
 
 export default function BudgetScreen() {
   const [budgets, setBudgets] = useState<BudgetData[]>([]);
@@ -33,7 +38,6 @@ export default function BudgetScreen() {
 
   const fetchBudgets = async () => {
     try {
-      setLoading(true);
       const data = await getBudgets();
       setBudgets(data);
     } catch (error: any) {
@@ -79,484 +83,248 @@ export default function BudgetScreen() {
     }
   };
 
-  const getProgressColor = (pct: number) => {
-    if (pct >= 100) return "#FF4C4C";
-    if (pct >= 90) return "#FAC775";
-    return "#39FF14";
-  };
-
-  const getStatusLabel = (pct: number) => {
-    if (pct >= 100) return { label: "Exceeded", color: "#FF4C4C" };
-    if (pct >= 90) return { label: "Almost full", color: "#FAC775" };
-    if (pct >= 75) return { label: "High usage", color: "#FAC775" };
-    return { label: "On track", color: "#39FF14" };
-  };
-
-  if (loading) {
-    return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#39FF14" />
-      </View>
-    );
-  }
+  const month = new Date().toLocaleDateString("en-IN", {
+    month: "long",
+    year: "numeric",
+  });
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
-        <View style={styles.header}>
-          <Text style={styles.headerTitle}>Budget</Text>
-          <TouchableOpacity
-            style={styles.editBtn}
-            onPress={() => openEdit(overallBudget ?? null)}
-          >
-            <Ionicons
-              name={"pencil-outline" as any}
-              size={16}
-              color="#39FF14"
-            />
-            <Text style={styles.editBtnText}>
-              {overallBudget ? "Edit" : "Set limit"}
-            </Text>
-          </TouchableOpacity>
-        </View>
-
-        {/* Overall budget */}
-        {overallBudget ? (
-          <View style={styles.overallCard}>
-            <View style={styles.overallTop}>
-              <View>
-                <Text style={styles.overallLabel}>Monthly budget</Text>
-                <Text style={styles.overallMonth}>
-                  {new Date().toLocaleString("en-IN", {
-                    month: "long",
-                    year: "numeric",
-                  })}
-                </Text>
-              </View>
-              <View style={styles.overallAmounts}>
-                <Text style={styles.overallSpent}>
-                  ₹{overallBudget.spent.toLocaleString()}
-                </Text>
-                <Text style={styles.overallLimit}>
-                  {" "}
-                  / ₹{overallBudget.monthlyLimit.toLocaleString()}
-                </Text>
-              </View>
-            </View>
-            <View style={styles.progressBg}>
-              <View
-                style={[
-                  styles.progressFill,
-                  {
-                    width: `${Math.min(overallBudget.percentage, 100)}%` as any,
-                    backgroundColor: getProgressColor(overallBudget.percentage),
-                  },
-                ]}
+    <>
+      <Screen
+        title="Budget"
+        subtitle={month}
+        loading={loading}
+        right={
+          overallBudget && (
+            <TouchableOpacity
+              style={styles.editBtn}
+              onPress={() => openEdit(overallBudget)}
+            >
+              <Ionicons
+                name="pencil-outline"
+                size={14}
+                color={colors.primary}
               />
-            </View>
-            <View style={styles.overallBottom}>
-              <View style={styles.remainingRow}>
-                <Ionicons
-                  name={
-                    (overallBudget.remaining <= 2000
-                      ? "warning-outline"
-                      : "checkmark-circle-outline") as any
-                  }
-                  size={14}
-                  color={
-                    overallBudget.remaining <= 2000 ? "#FAC775" : "#39FF14"
-                  }
-                />
-                <Text
-                  style={[
-                    styles.remainingText,
-                    {
-                      color:
-                        overallBudget.remaining <= 0
-                          ? "#FF4C4C"
-                          : overallBudget.remaining <= 2000
-                            ? "#FAC775"
-                            : "#39FF14",
-                    },
-                  ]}
-                >
-                  {overallBudget.remaining <= 0
-                    ? "Budget exceeded!"
-                    : `₹${overallBudget.remaining.toLocaleString()} remaining`}
-                </Text>
-              </View>
-              <Text style={styles.progressPct}>
-                {overallBudget.percentage}%
-              </Text>
-            </View>
-            <View style={styles.thresholdRow}>
-              <Text style={styles.thresholdLabel}>Notify at:</Text>
-              {overallBudget.thresholds.map((t) => (
-                <View
-                  key={t}
-                  style={[
-                    styles.thresholdChip,
-                    overallBudget.percentage >= t && {
-                      backgroundColor: "#39FF14",
-                    },
-                  ]}
-                >
+              <Text style={styles.editBtnText}>Edit</Text>
+            </TouchableOpacity>
+          )
+        }
+      >
+        {overallBudget ? (
+          <Card style={styles.hero}>
+            <Text
+              style={[
+                styles.percent,
+                { color: usageColor(overallBudget.percentage) },
+              ]}
+            >
+              {overallBudget.percentage}%
+            </Text>
+            <Text style={styles.percentLabel}>
+              used · {getStatus(overallBudget.percentage)}
+            </Text>
+            <ProgressBar percentage={overallBudget.percentage} height={12} />
+
+            <View style={styles.statRow}>
+              {[
+                ["Spent", formatMoney(overallBudget.spent)],
+                ["Limit", formatMoney(overallBudget.monthlyLimit)],
+                [
+                  overallBudget.remaining < 0 ? "Over by" : "Left",
+                  formatMoney(Math.abs(overallBudget.remaining)),
+                ],
+              ].map(([label, value]) => (
+                <View key={label} style={styles.stat}>
                   <Text
-                    style={[
-                      styles.thresholdText,
-                      overallBudget.percentage >= t && { color: "#0D0D0D" },
-                    ]}
+                    style={styles.statValue}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
                   >
-                    {t}%
+                    {value}
                   </Text>
+                  <Text style={styles.statLabel}>{label}</Text>
                 </View>
               ))}
             </View>
-          </View>
+
+            <View style={styles.thresholdRow}>
+              <Text style={styles.statLabel}>Alert levels</Text>
+              {overallBudget.thresholds.map((t) => {
+                const reached = overallBudget.percentage >= t;
+                return (
+                  <View
+                    key={t}
+                    style={[styles.chip, reached && styles.chipReached]}
+                  >
+                    <Text
+                      style={[
+                        styles.chipText,
+                        reached && styles.chipTextReached,
+                      ]}
+                    >
+                      {t}%
+                    </Text>
+                  </View>
+                );
+              })}
+              <Text style={styles.daysLeft}>{daysLeftInMonth()} days left</Text>
+            </View>
+          </Card>
         ) : (
-          <TouchableOpacity
-            style={styles.noBudgetBox}
-            onPress={() => openEdit(null)}
-          >
-            <Ionicons
-              name={"add-circle-outline" as any}
-              size={32}
-              color="#39FF14"
+          <Card style={styles.emptyCard}>
+            <CategoryIcon
+              icon="wallet-outline"
+              color={colors.primary}
+              size={64}
             />
-            <Text style={styles.noBudgetText}>Set a monthly budget limit</Text>
-            <Text style={styles.noBudgetSub}>Tap to get started</Text>
-          </TouchableOpacity>
+            <Text style={styles.emptyTitle}>No budget for this month</Text>
+            <Text style={styles.emptyText}>
+              Set a limit to see how much you can still spend.
+            </Text>
+            <Button
+              label="Set monthly limit"
+              icon="add"
+              onPress={() => openEdit(null)}
+              style={styles.emptyButton}
+            />
+          </Card>
         )}
 
-        {/* Category budgets */}
         {categoryBudgets.length > 0 && (
           <>
             <Text style={styles.sectionTitle}>Category limits</Text>
-            {categoryBudgets.map((cat, i) => {
-              const status = getStatusLabel(cat.percentage);
-              return (
-                <View key={i} style={styles.categoryCard}>
-                  <View style={styles.categoryTop}>
-                    <View style={styles.categoryLeft}>
-                      <View
-                        style={[
-                          styles.categoryIcon,
-                          { backgroundColor: "#39FF14" + "22" },
-                        ]}
-                      >
-                        <Ionicons
-                          name={
-                            (cat.categoryId?.icon ??
-                              "ellipsis-horizontal-outline") as any
-                          }
-                          size={18}
-                          color="#39FF14"
-                        />
-                      </View>
-                      <View>
-                        <Text style={styles.categoryName}>
-                          {cat.categoryId?.name}
-                        </Text>
-                        <View
-                          style={[
-                            styles.statusBadge,
-                            { backgroundColor: status.color + "22" },
-                          ]}
-                        >
-                          <Text
-                            style={[styles.statusText, { color: status.color }]}
-                          >
-                            {status.label}
-                          </Text>
-                        </View>
-                      </View>
-                    </View>
-                    <TouchableOpacity
-                      style={styles.categoryEditBtn}
-                      onPress={() => openEdit(cat)}
-                    >
-                      <Ionicons
-                        name={"pencil-outline" as any}
-                        size={14}
-                        color="#8A8A8A"
-                      />
-                    </TouchableOpacity>
-                  </View>
-                  <View style={styles.categoryAmountRow}>
-                    <Text style={styles.categorySpent}>
-                      ₹{cat.spent.toLocaleString()}
+            {categoryBudgets.map((cat) => (
+              <Card key={cat._id} style={styles.categoryCard}>
+                <View style={styles.categoryTop}>
+                  <CategoryIcon
+                    icon={cat.categoryId?.icon}
+                    color={categoryColor(cat.categoryId?.name)}
+                    size={40}
+                  />
+                  <View style={styles.flex}>
+                    <Text style={styles.categoryName}>
+                      {cat.categoryId?.name}
                     </Text>
-                    <Text style={styles.categoryLimit}>
-                      {" "}
-                      / ₹{cat.monthlyLimit.toLocaleString()}
-                    </Text>
-                  </View>
-                  <View style={styles.categoryProgressBg}>
-                    <View
+                    <Text
                       style={[
-                        styles.categoryProgressFill,
-                        {
-                          width: `${Math.min(cat.percentage, 100)}%` as any,
-                          backgroundColor: getProgressColor(cat.percentage),
-                        },
+                        styles.categoryStatus,
+                        { color: usageColor(cat.percentage) },
                       ]}
-                    />
+                    >
+                      {getStatus(cat.percentage)} · {cat.percentage}%
+                    </Text>
                   </View>
-                  <Text style={styles.categoryPct}>
-                    {cat.percentage}% used · ₹{cat.remaining.toLocaleString()}{" "}
-                    left
-                  </Text>
+                  <TouchableOpacity onPress={() => openEdit(cat)} hitSlop={10}>
+                    <Ionicons
+                      name="pencil-outline"
+                      size={18}
+                      color={colors.muted}
+                    />
+                  </TouchableOpacity>
                 </View>
-              );
-            })}
+                <ProgressBar percentage={cat.percentage} height={6} />
+                <Text style={styles.categoryAmounts}>
+                  {formatMoney(cat.spent)} of {formatMoney(cat.monthlyLimit)}
+                </Text>
+              </Card>
+            ))}
           </>
         )}
+      </Screen>
 
-        <View style={{ height: 100 }} />
-      </ScrollView>
-
-      {/* Edit Modal */}
-      <Modal
+      <BottomSheet
         visible={modalVisible}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setModalVisible(false)}
+        title={editingBudget ? "Edit limit" : "Set monthly limit"}
+        onClose={() => setModalVisible(false)}
       >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalBox}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>
-                {editingBudget ? "Edit limit" : "Set monthly limit"}
-              </Text>
-              <TouchableOpacity onPress={() => setModalVisible(false)}>
-                <Ionicons
-                  name={"close-outline" as any}
-                  size={22}
-                  color="#8A8A8A"
-                />
-              </TouchableOpacity>
-            </View>
-            <Text style={styles.modalLabel}>Monthly limit (₹)</Text>
-            <TextInput
-              style={styles.modalInput}
-              placeholder="e.g. 10000"
-              placeholderTextColor="#555"
-              keyboardType="numeric"
-              value={newLimit}
-              onChangeText={setNewLimit}
-              autoFocus
-            />
-            <TouchableOpacity
-              style={[styles.modalSaveBtn, saving && { opacity: 0.6 }]}
-              onPress={handleSave}
-              disabled={saving}
-            >
-              {saving ? (
-                <ActivityIndicator color="#0D0D0D" />
-              ) : (
-                <Text style={styles.modalSaveBtnText}>Save limit</Text>
-              )}
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
-    </SafeAreaView>
+        <Input
+          label="Monthly limit (₹)"
+          icon="wallet-outline"
+          placeholder="e.g. 10000"
+          keyboardType="numeric"
+          value={newLimit}
+          onChangeText={setNewLimit}
+          autoFocus
+        />
+        <Button label="Save limit" onPress={handleSave} loading={saving} />
+      </BottomSheet>
+    </>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: "#0D0D0D" },
-  loadingContainer: {
-    flex: 1,
-    backgroundColor: "#0D0D0D",
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  container: { flex: 1, paddingHorizontal: 20 },
-  header: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    paddingTop: 20,
-    marginBottom: 20,
-  },
-  headerTitle: { fontSize: 22, fontWeight: "700", color: "#FFFFFF" },
+  flex: { flex: 1 },
   editBtn: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 4,
-    backgroundColor: "#1A1A1A",
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 8,
-    borderWidth: 0.5,
-    borderColor: "#39FF14",
+    gap: 6,
+    backgroundColor: colors.primarySoft,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: radius.pill,
   },
-  editBtnText: { color: "#39FF14", fontSize: 13, fontWeight: "500" },
-  overallCard: {
-    backgroundColor: "#1A1A1A",
-    borderRadius: 16,
-    padding: 18,
-    marginBottom: 28,
-    borderWidth: 0.5,
-    borderColor: "#2A2A2A",
+  editBtnText: { color: colors.primary, fontSize: 13, fontWeight: "600" },
+  hero: { padding: 22, marginBottom: 26 },
+  percent: { fontSize: 48, fontWeight: "800", textAlign: "center" },
+  percentLabel: {
+    fontSize: 13,
+    color: colors.muted,
+    textAlign: "center",
+    marginBottom: 18,
   },
-  overallTop: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "flex-start",
-    marginBottom: 14,
-  },
-  overallLabel: { fontSize: 14, fontWeight: "600", color: "#FFFFFF" },
-  overallMonth: { fontSize: 12, color: "#8A8A8A", marginTop: 2 },
-  overallAmounts: { flexDirection: "row", alignItems: "baseline" },
-  overallSpent: { fontSize: 18, fontWeight: "700", color: "#39FF14" },
-  overallLimit: { fontSize: 13, color: "#8A8A8A" },
-  progressBg: {
-    height: 8,
-    backgroundColor: "#2A2A2A",
-    borderRadius: 4,
-    overflow: "hidden",
-    marginBottom: 10,
-  },
-  progressFill: { height: "100%", borderRadius: 4 },
-  overallBottom: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: 14,
-  },
-  remainingRow: { flexDirection: "row", alignItems: "center", gap: 6 },
-  remainingText: { fontSize: 13, fontWeight: "500" },
-  progressPct: { fontSize: 13, color: "#8A8A8A" },
+  statRow: { flexDirection: "row", marginTop: 20 },
+  stat: { flex: 1, alignItems: "center" },
+  statValue: { fontSize: 17, fontWeight: "700", color: colors.text },
+  statLabel: { fontSize: 12, color: colors.muted, marginTop: 2 },
   thresholdRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "center",
-    gap: 8,
-    paddingTop: 14,
-    borderTopWidth: 0.5,
-    borderTopColor: "#2A2A2A",
+    gap: 6,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    marginTop: 18,
+    paddingTop: 16,
   },
-  thresholdLabel: { fontSize: 12, color: "#8A8A8A" },
-  thresholdChip: {
-    paddingHorizontal: 10,
+  chip: {
+    paddingHorizontal: 9,
     paddingVertical: 4,
-    borderRadius: 20,
-    backgroundColor: "#2A2A2A",
+    borderRadius: radius.pill,
+    backgroundColor: colors.surfaceAlt,
   },
-  thresholdText: { fontSize: 12, color: "#8A8A8A", fontWeight: "500" },
-  noBudgetBox: {
-    backgroundColor: "#1A1A1A",
-    borderRadius: 16,
-    padding: 32,
-    alignItems: "center",
-    gap: 8,
-    marginBottom: 24,
-    borderWidth: 0.5,
-    borderColor: "#2A2A2A",
-    borderStyle: "dashed",
+  chipReached: { backgroundColor: colors.warning },
+  chipText: { fontSize: 11, fontWeight: "700", color: colors.muted },
+  chipTextReached: { color: colors.onPrimary },
+  daysLeft: { marginLeft: "auto", fontSize: 12, color: colors.muted },
+  emptyCard: { alignItems: "center", paddingVertical: 32, marginBottom: 26 },
+  emptyTitle: {
+    fontSize: 17,
+    fontWeight: "700",
+    color: colors.text,
+    marginTop: 16,
   },
-  noBudgetText: { fontSize: 15, color: "#FFFFFF", fontWeight: "600" },
-  noBudgetSub: { fontSize: 13, color: "#8A8A8A" },
+  emptyText: {
+    fontSize: 13,
+    color: colors.muted,
+    textAlign: "center",
+    marginTop: 4,
+    marginBottom: 20,
+  },
+  emptyButton: { alignSelf: "stretch" },
   sectionTitle: {
     fontSize: 16,
-    fontWeight: "600",
-    color: "#FFFFFF",
-    marginBottom: 14,
-  },
-  categoryCard: {
-    backgroundColor: "#1A1A1A",
-    borderRadius: 14,
-    padding: 16,
+    fontWeight: "700",
+    color: colors.text,
     marginBottom: 12,
-    borderWidth: 0.5,
-    borderColor: "#2A2A2A",
   },
+  categoryCard: { marginBottom: 12, padding: 16 },
   categoryTop: {
     flexDirection: "row",
-    justifyContent: "space-between",
     alignItems: "center",
-    marginBottom: 10,
+    gap: 12,
+    marginBottom: 14,
   },
-  categoryLeft: { flexDirection: "row", alignItems: "center", gap: 10 },
-  categoryIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  categoryName: {
-    fontSize: 14,
-    fontWeight: "600",
-    color: "#FFFFFF",
-    marginBottom: 4,
-  },
-  statusBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 20,
-    alignSelf: "flex-start",
-  },
-  statusText: { fontSize: 11, fontWeight: "500" },
-  categoryEditBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 8,
-    backgroundColor: "#2A2A2A",
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  categoryAmountRow: {
-    flexDirection: "row",
-    alignItems: "baseline",
-    marginBottom: 8,
-  },
-  categorySpent: { fontSize: 16, fontWeight: "700", color: "#FFFFFF" },
-  categoryLimit: { fontSize: 13, color: "#8A8A8A" },
-  categoryProgressBg: {
-    height: 6,
-    backgroundColor: "#2A2A2A",
-    borderRadius: 3,
-    overflow: "hidden",
-    marginBottom: 6,
-  },
-  categoryProgressFill: { height: "100%", borderRadius: 3 },
-  categoryPct: { fontSize: 11, color: "#8A8A8A" },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: "rgba(0,0,0,0.7)",
-    justifyContent: "flex-end",
-  },
-  modalBox: {
-    backgroundColor: "#1A1A1A",
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    padding: 24,
-  },
-  modalHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: 20,
-  },
-  modalTitle: { fontSize: 16, fontWeight: "600", color: "#FFFFFF" },
-  modalLabel: { fontSize: 13, color: "#8A8A8A", marginBottom: 8 },
-  modalInput: {
-    backgroundColor: "#0D0D0D",
-    borderWidth: 0.5,
-    borderColor: "#333",
-    borderRadius: 10,
-    padding: 14,
-    color: "#FFFFFF",
-    fontSize: 16,
-    marginBottom: 20,
-  },
-  modalSaveBtn: {
-    backgroundColor: "#39FF14",
-    borderRadius: 10,
-    padding: 14,
-    alignItems: "center",
-  },
-  modalSaveBtnText: { color: "#0D0D0D", fontWeight: "700", fontSize: 15 },
+  categoryName: { fontSize: 15, fontWeight: "600", color: colors.text },
+  categoryStatus: { fontSize: 12, marginTop: 2 },
+  categoryAmounts: { fontSize: 12, color: colors.muted, marginTop: 10 },
 });

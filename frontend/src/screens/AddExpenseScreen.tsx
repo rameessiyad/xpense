@@ -5,32 +5,18 @@ import {
   StyleSheet,
   TouchableOpacity,
   TextInput,
-  ScrollView,
   Alert,
-  KeyboardAvoidingView,
-  Platform,
   ActivityIndicator,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
-import { Ionicons } from "@expo/vector-icons";
 import { getCategories } from "../api/categoryApi";
-import { Category } from "../types";
 import { createTransaction } from "../api/transactionApi";
-
-const categoryColors: Record<string, string> = {
-  Food: "#39FF14",
-  Groceries: "#FAC775",
-  "Tea/Coffee": "#F0997B",
-  Travel: "#85B7EB",
-  Petrol: "#F4C0D1",
-  Recharges: "#B4A0F5",
-  Wifi: "#B4A0F5",
-  Electricity: "#FAC775",
-  "Water Bill": "#85B7EB",
-  EMI: "#F0997B",
-  Home: "#85B7EB",
-  Others: "#8A8A8A",
-};
+import { Category } from "../types";
+import Screen from "../components/Screen";
+import Card from "../components/Card";
+import CategoryIcon from "../components/CategoryIcon";
+import Input from "../components/Input";
+import Button from "../components/Button";
+import { categoryColor, colors, radius } from "../theme";
 
 export default function AddExpenseScreen() {
   const [amount, setAmount] = useState("");
@@ -87,227 +73,131 @@ export default function AddExpenseScreen() {
     }
   };
 
+  const today = new Date().toLocaleDateString("en-IN", {
+    weekday: "short",
+    day: "numeric",
+    month: "long",
+  });
+
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <KeyboardAvoidingView
-        style={{ flex: 1 }}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-      >
-        <ScrollView
-          style={styles.container}
-          showsVerticalScrollIndicator={false}
-        >
-          {/* Header */}
-          <View style={styles.header}>
-            <Text style={styles.headerTitle}>Add Expense</Text>
-          </View>
-
-          {/* Amount */}
-          <View style={styles.amountBox}>
-            <Text style={styles.currencySymbol}>₹</Text>
-            <TextInput
-              style={styles.amountInput}
-              placeholder="0"
-              placeholderTextColor="#333"
-              keyboardType="numeric"
-              value={amount}
-              onChangeText={setAmount}
-            />
-          </View>
-
-          {/* Categories */}
-          <Text style={styles.sectionLabel}>Category</Text>
-          {categoriesLoading ? (
-            <ActivityIndicator color="#39FF14" style={{ marginBottom: 24 }} />
-          ) : (
-            <View style={styles.categoryGrid}>
-              {categories.map((cat) => {
-                  const isSelected = selectedCategory?._id === cat._id;
-                  const color = categoryColors[cat.name] ?? "#8A8A8A";
-                  return (
-                    <TouchableOpacity
-                      key={cat._id}
-                      style={[
-                        styles.categoryItem,
-                        isSelected && {
-                          backgroundColor: color,
-                          borderColor: color,
-                        },
-                      ]}
-                      onPress={() => setSelectedCategory(cat)}
-                    >
-                      <Ionicons
-                        name={cat.icon as any}
-                        size={18}
-                        color={isSelected ? "#0D0D0D" : color}
-                      />
-                      <Text
-                        style={[
-                          styles.categoryItemText,
-                          isSelected && { color: "#0D0D0D", fontWeight: "700" },
-                        ]}
-                      >
-                        {cat.name}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-            </View>
-          )}
-
-          {/* Note */}
-          <Text style={styles.sectionLabel}>Note</Text>
+    <Screen title="Add expense" subtitle={`Today, ${today}`}>
+      {/* Amount */}
+      <Card style={styles.amountCard}>
+        <Text style={styles.amountLabel}>Amount</Text>
+        <View style={styles.amountRow}>
+          <Text style={styles.currency}>₹</Text>
           <TextInput
-            style={styles.noteInput}
-            placeholder="Add a description (optional)"
-            placeholderTextColor="#555"
-            value={note}
-            onChangeText={setNote}
-            multiline
+            style={[
+              styles.amountInput,
+              { width: Math.max(1, amount.length) * 31 + 12 },
+            ]}
+            placeholder="0"
+            placeholderTextColor={colors.faint}
+            keyboardType="decimal-pad"
+            value={amount}
+            onChangeText={setAmount}
+            maxLength={10}
           />
+        </View>
+      </Card>
 
-          {/* Date */}
-          <Text style={styles.sectionLabel}>Date</Text>
-          <View style={styles.dateBox}>
-            <Ionicons
-              name={"calendar-outline" as any}
-              size={16}
-              color="#8A8A8A"
-            />
-            <Text style={styles.dateText}>
-              {new Date().toLocaleDateString("en-IN", {
-                day: "numeric",
-                month: "long",
-                year: "numeric",
-              })}
-            </Text>
-          </View>
+      {/* Categories */}
+      <Text style={styles.sectionLabel}>Category</Text>
+      {categoriesLoading ? (
+        <ActivityIndicator color={colors.primary} style={styles.spinner} />
+      ) : (
+        <View style={styles.grid}>
+          {categories.map((cat) => {
+            const isSelected = selectedCategory?._id === cat._id;
+            const color = categoryColor(cat.name);
+            return (
+              <View key={cat._id} style={styles.cell}>
+                <TouchableOpacity
+                  style={[
+                    styles.tile,
+                    isSelected && {
+                      borderColor: color,
+                      backgroundColor: color + "14",
+                    },
+                  ]}
+                  onPress={() => setSelectedCategory(cat)}
+                >
+                  <CategoryIcon icon={cat.icon} color={color} size={40} />
+                  <Text
+                    style={[styles.tileText, isSelected && styles.tileActive]}
+                    numberOfLines={1}
+                  >
+                    {cat.name}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            );
+          })}
+        </View>
+      )}
 
-          {/* Save */}
-          <TouchableOpacity
-            style={[styles.saveBtn, loading && { opacity: 0.6 }]}
-            onPress={handleSave}
-            disabled={loading}
-          >
-            {loading ? (
-              <ActivityIndicator color="#0D0D0D" />
-            ) : (
-              <Text style={styles.saveBtnText}>Save Expense</Text>
-            )}
-          </TouchableOpacity>
+      <Input
+        label="Note"
+        icon="create-outline"
+        placeholder="Add a description (optional)"
+        value={note}
+        onChangeText={setNote}
+        multiline
+      />
 
-          <View style={{ height: 100 }} />
-        </ScrollView>
-      </KeyboardAvoidingView>
-    </SafeAreaView>
+      <Button
+        label="Save expense"
+        icon="checkmark"
+        onPress={handleSave}
+        loading={loading}
+        style={styles.save}
+      />
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: "#0D0D0D",
-  },
-  container: {
-    flex: 1,
-    paddingHorizontal: 20,
-  },
-  header: {
-    paddingTop: 20,
-    marginBottom: 24,
-  },
-  headerTitle: {
-    fontSize: 22,
+  amountCard: { alignItems: "center", paddingVertical: 24, marginBottom: 24 },
+  amountLabel: { fontSize: 13, color: colors.muted },
+  amountRow: { flexDirection: "row", alignItems: "center", marginTop: 6 },
+  currency: {
+    fontSize: 30,
     fontWeight: "700",
-    color: "#FFFFFF",
-  },
-  amountBox: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "#1A1A1A",
-    borderRadius: 16,
-    padding: 24,
-    marginBottom: 28,
-    borderWidth: 0.5,
-    borderColor: "#2A2A2A",
-  },
-  currencySymbol: {
-    fontSize: 32,
-    fontWeight: "700",
-    color: "#39FF14",
-    marginRight: 4,
+    color: colors.primary,
+    marginRight: 6,
   },
   amountInput: {
-    fontSize: 48,
-    fontWeight: "700",
-    color: "#39FF14",
-    minWidth: 80,
+    fontSize: 52,
+    fontWeight: "800",
+    color: colors.text,
+    padding: 0,
     textAlign: "center",
   },
   sectionLabel: {
     fontSize: 13,
-    color: "#8A8A8A",
-    marginBottom: 12,
-    fontWeight: "500",
+    fontWeight: "600",
+    color: colors.muted,
+    marginBottom: 10,
   },
-  categoryGrid: {
+  spinner: { marginVertical: 24 },
+  grid: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: 10,
-    marginBottom: 24,
+    marginHorizontal: -5,
+    marginBottom: 14,
   },
-  categoryItem: {
-    flexDirection: "row",
+  cell: { width: "25%", paddingHorizontal: 5, marginBottom: 10 },
+  tile: {
     alignItems: "center",
-    gap: 6,
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    backgroundColor: "#1A1A1A",
-    borderRadius: 10,
-    borderWidth: 0.5,
-    borderColor: "#2A2A2A",
+    gap: 8,
+    paddingVertical: 12,
+    paddingHorizontal: 4,
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
+    borderWidth: 1.5,
+    borderColor: colors.border,
   },
-  categoryItemText: {
-    fontSize: 13,
-    color: "#FFFFFF",
-  },
-  noteInput: {
-    backgroundColor: "#1A1A1A",
-    borderWidth: 0.5,
-    borderColor: "#2A2A2A",
-    borderRadius: 12,
-    padding: 14,
-    color: "#FFFFFF",
-    fontSize: 14,
-    marginBottom: 24,
-    minHeight: 80,
-    textAlignVertical: "top",
-  },
-  dateBox: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    backgroundColor: "#1A1A1A",
-    borderWidth: 0.5,
-    borderColor: "#2A2A2A",
-    borderRadius: 12,
-    padding: 14,
-    marginBottom: 28,
-  },
-  dateText: {
-    fontSize: 14,
-    color: "#FFFFFF",
-  },
-  saveBtn: {
-    backgroundColor: "#39FF14",
-    borderRadius: 12,
-    padding: 16,
-    alignItems: "center",
-  },
-  saveBtnText: {
-    color: "#0D0D0D",
-    fontSize: 16,
-    fontWeight: "700",
-  },
+  tileText: { fontSize: 11, color: colors.muted },
+  tileActive: { color: colors.text, fontWeight: "700" },
+  save: { marginTop: 6 },
 });
